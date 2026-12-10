@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en" data-root="./" data-scroll="yes">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Open Mic Arcade">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon-180.png">
+<title>Open Mic Arcade</title>
+<link rel="stylesheet" href="shared/arcade.css">
+<style>
+  html,body{touch-action:pan-y;overflow:auto}
+  #wrap{opacity:.35}
+  #cab{position:relative;min-height:100%;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;
+    gap:12px;padding:calc(env(safe-area-inset-top) + 28px) 16px calc(env(safe-area-inset-bottom) + 24px)}
+  .marquee{font-size:12px;color:#555;letter-spacing:3px}
+  .game{display:flex;align-items:center;gap:14px;width:100%;max-width:360px;box-sizing:border-box;padding:12px;
+    background:#0a0a0a;border:2px solid #222;text-decoration:none;color:#ccc}
+  .game:active{border-color:#ffd23f;transform:translateY(2px)}
+  .game canvas{width:56px;height:56px;flex:none;background:#000;border:1px solid #1a1a1a}
+  .game .t{font-size:17px;color:#ffd23f;letter-spacing:1px}
+  .game .d{font-size:12px;color:#888;margin-top:3px;line-height:1.35;font-weight:normal}
+  .game .best{font-size:12px;color:#3fd0ff;margin-top:4px}
+  #hint{font-size:12px;color:#666;max-width:330px;text-align:center;line-height:1.4;font-weight:normal}
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="c" width="180" height="320"></canvas></div>
+<div id="cab">
+  <div class="marquee">INSERT NO COIN - WORKS OFFLINE</div>
+  <h1 style="text-align:center">OPEN MIC<br>ARCADE</h1>
+  <div id="list"></div>
+  <div id="hint"></div>
+</div>
+
+<script src="shared/pixel.js"></script>
+<script>
+(() => {
+'use strict';
+const { sprite, hs, $ } = PX;
+const GAMES = [
+  { id: 'rush', name: 'SIGNUP SHEET RUSH', desc: 'Lead a crowd of comedians through gates and hecklers to the signup sheet.',
+    hs: 'omssr.hs', icon: ['..hhh..', '..fff..', '.sssss.', 'fsssssf', '..sss..', '..l.l..', '.l...l.'] },
+  { id: 'train', name: 'LAST TRAIN HOME', desc: 'Sprint for the late train. Switch lanes, dodge prams, dogs and bikers.',
+    hs: 'oma.train.hs', unit: 'pts', icon: ['.hhh...', '.fff...', 'sssso..', 'fssoo..', '.sss...', '.l.l...', 'l...l..'] },
+  { id: 'holdout', name: 'HECKLER HOLD-OUT', desc: 'Place comedians to stop hecklers from storming the stage.',
+    hs: 'oma.holdout.hs', icon: ['.ggg...', '.fff...', 'rrrrr..', 'frrrf..', '.rrr...', '.d.d...', '.d..d..'] },
+  { id: 'breakout', name: 'STAGE BREAKOUT', desc: 'Bounce jokes off the mic stand and smash the wall of BOOs.',
+    hs: 'oma.breakout.hs', icon: ['rrr.ooo', 'rrr.ooo', '.......', 'ppp.rrr', 'ppp.rrr', '...h...', '.mmmmm.'] },
+];
+
+const list = $('list');
+list.style.cssText = 'display:flex;flex-direction:column;gap:10px;width:100%;align-items:center';
+for (const g of GAMES) {
+  const a = document.createElement('a');
+  a.className = 'game';
+  a.href = 'games/' + g.id + '/index.html';
+  const ic = sprite(g.icon);
+  const big = document.createElement('canvas');
+  big.width = 14; big.height = 14;
+  const x = big.getContext('2d');
+  x.imageSmoothingEnabled = false;
+  x.drawImage(ic, 0, 0, 14, 14);
+  a.appendChild(big);
+  const best = hs.best(g.hs);
+  const info = document.createElement('div');
+  info.innerHTML = `<div class="t">${g.name}</div><div class="d">${g.desc}</div>` +
+                   `<div class="best">${best ? 'BEST ' + best : 'NOT PLAYED YET'}</div>`;
+  a.appendChild(info);
+  list.appendChild(a);
+}
+
+// background: a still crowd at the bottom (drawn once, no loop)
+const COM = sprite(['.hhh.', '.fff.', 'sssss', 'fsssf', '.sss.', '.l.l.', '.l..l']);
+PX.setup({ draw: () => { for (let i = 0; i < 14; i++) PX.ctx.drawImage(COM, 8 + i * 12, PX.H - 14 - (i % 2) * 3); }, tick: () => {} });
+PX.fit();
+
+const standalone = window.navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+$('hint').textContent = standalone
+  ? 'Installed. Everything works in airplane mode.'
+  : location.protocol.startsWith('http')
+    ? 'iPhone: tap Share, then Add to Home Screen. Open it once, then it works offline.'
+    : 'Playing from a file on this computer.';
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en" data-root="../../">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="../../icon-180.png">
+<title>Stage Breakout</title>
+<link rel="stylesheet" href="../../shared/arcade.css">
+</head>
+<body>
+<div id="wrap"><canvas id="c" width="180" height="320"></canvas></div>
+
+<div id="hud">
+  <div>
+    <div><span>LV</span> <b id="hLvl">1</b> &nbsp;<span>SCORE</span> <b id="hScore">0</b> &nbsp;<i id="hHearts"></i></div>
+    <div id="hSub"></div>
+  </div>
+  <button id="pauseBtn" aria-label="Pause">II</button>
+</div>
+<div id="banner"></div>
+
+<div class="ov on" id="menu">
+  <h1>STAGE<br>BREAKOUT</h1>
+  <p>The crowd built a wall of BOOs. Drag to move the mic, tap to launch the joke. Break every BOO. Catch the falling power-ups and dodge the tomatoes.</p>
+  <button class="b" id="btnCont">CONTINUE: LEVEL 2</button>
+  <button class="b alt" id="btnNew">NEW RUN (LEVEL 1)</button>
+  <a class="b alt" href="../../index.html">ARCADE</a>
+  <div class="hst">HIGH SCORES</div>
+  <table class="hs" id="hsMenu"></table>
+</div>
+
+<div class="ov" id="pause">
+  <h2>PAUSED</h2>
+  <p>Sip of water. Adjust the mic.</p>
+  <button class="b" id="btnResume">RESUME</button>
+  <button class="b alt" id="btnRestart">RESTART LEVEL</button>
+  <button class="b alt" id="btnQuit">QUIT TO MENU</button>
+</div>
+
+<div class="ov" id="clear">
+  <h2 id="clearTitle">LEVEL CLEARED</h2>
+  <p id="clearMsg"></p>
+  <div class="big" id="clearScore"></div>
+  <button class="b" id="btnNext">NEXT LEVEL</button>
+  <button class="b alt" id="btnClearMenu">END RUN</button>
+</div>
+
+<div class="ov" id="over">
+  <h2 style="color:#ff4d4d">BOOED OFF</h2>
+  <p id="overMsg"></p>
+  <div class="big" id="overScore"></div>
+  <div class="hst">HIGH SCORES</div>
+  <table class="hs" id="hsOver"></table>
+  <button class="b" id="btnRetry">TRY AGAIN</button>
+  <a class="b alt" href="../../index.html">ARCADE</a>
+</div>
+
+<script src="../../shared/pixel.js"></script>
+<script>
+(() => {
+'use strict';
+const { W, ctx, $, sprite, text, textS, rnd, ri, clamp, pick, pop, burst, fall, kick, HEART } = PX;
+const HS = 'oma.breakout.hs', UNLOCK = 'oma.breakout.unlocked';
+
+// ---------- tuning ----------
+const T = {
+  hearts: 3,
+  ballSpeed: 115,       // px/s on level 1
+  speedPerLevel: 6,
+  speedPerHit: 1.5,     // the joke speeds up a little with every BOO broken
+  maxSpeed: 210,
+  padW: 28, wideW: 44, smallW: 16,
+  dropChance: 0.13,
+  powerTime: 10,
+};
+
+// ---------- field ----------
+const LEFT = 3, RIGHT = 177, TOP = 34;
+const COLS = 10, BW = 16, BH = 6, BX0 = 5, BY0 = 44;
+const padY = () => PX.H - 24;
+
+const BRICK = {   // fill, edge
+  1: ['#3a1010', '#ff4d4d'], 2: ['#3a2408', '#ff9f1c'], 3: ['#26103a', '#9b4dff'],
+  steel: ['#222', '#777'], heck: ['#0e2a16', '#1fbf5f'],
+};
+const HECK_FACE = sprite(['.fff.', 'fkfkf', 'fffff', 'f.r.f']);
+const TOMATO = sprite(['.n.', 'rrr', '.r.']);
+const DROPS = { W: '#3fd0ff', M: '#ffd23f', S: '#1fbf5f', L: '#ff4d4d' };
+const PIECE = sprite(['rrr', 'rrr']);
+
+// ---------- state ----------
+let state = 'menu', level = 1, score = 0, hearts = T.hearts, t = 0;
+let padX = 90, padTarget = 90, keyDir = 0, wideT = 0, slowT = 0, smallT = 0, hitCount = 0;
+let balls = [], bricks = [], drops = [], tomatoes = [];
+let unlocked = PX.load(UNLOCK, 1);
+
+const padW = () => smallT > 0 ? T.smallW : wideT > 0 ? T.wideW : T.padW;
+const baseSpeed = () => Math.min(T.maxSpeed, T.ballSpeed + T.speedPerLevel * (level - 1) + T.speedPerHit * hitCount) * (slowT > 0 ? 0.7 : 1);
+
+// level layouts: a few patterns that cycle, getting tougher
+function buildLevel(lv) {
+  bricks = [];
+  const pat = (lv - 1) % 6, tough = Math.floor((lv - 1) / 6);
+  const rows = Math.min(8, 5 + Math.floor(lv / 3));
+  for (let r = 0; r < rows; r++) for (let c = 0; c < COLS; c++) {
+    let on = true;
+    if (pat === 1) on = (r + c) % 2 === 0;
+    if (pat === 2) on = Math.abs(c - 4.5) <= r + 0.5;                       // pyramid
+    if (pat === 3) on = Math.abs(c - 4.5) + Math.abs(r - (rows - 1) / 2) <= rows / 2 + 1;   // diamond
+    if (pat === 5) on = Math.random() < 0.75;
+    if (!on) continue;
+    let type = clamp(1 + Math.floor((rows - 1 - r) / 3) + tough, 1, 3);
+    if (pat === 4 && r % 3 === 1 && c % 3 !== 0) type = 'steel';           // stripes with steel
+    if (lv >= 4 && pat !== 4 && Math.random() < 0.05) type = 'steel';
+    const hp = type === 'steel' ? Infinity : type;
+    bricks.push({ x: BX0 + c * (BW + 1), y: BY0 + r * (BH + 1), type, hp, flash: 0 });
+  }
+  // hecklers sit in the wall and throw tomatoes
+  const nh = Math.min(4, Math.floor(lv / 2));
+  const cands = bricks.filter(b => b.type !== 'steel');
+  for (let i = 0; i < nh && cands.length; i++) {
+    const b = cands.splice(ri(0, cands.length - 1), 1)[0];
+    b.type = 'heck'; b.hp = 2; b.throwT = rnd(2, 5);
+  }
+}
+
+function newBall() { balls = [{ x: padX, y: padY() - 3, vx: 0, vy: 0, stuck: true, stuckT: 3 }]; }
+function launch(b) {
+  const a = rnd(-0.5, 0.5), sp = baseSpeed();
+  b.vx = Math.sin(a) * sp; b.vy = -Math.cos(a) * sp; b.stuck = false;
+}
+
+function startLevel(lv, newRun) {
+  level = lv;
+  if (newRun) { score = 0; hearts = T.hearts; }
+  t = 0; wideT = 0; slowT = 0; smallT = 0; hitCount = 0; drops = []; tomatoes = [];
+  padX = padTarget = 90;
+  buildLevel(lv); newBall();
+  PX.clearFx();
+  setState('play');
+  PX.banner('LEVEL ' + lv);
+}
+
+// ---------- update ----------
+function hitBrick(br, ball) {
+  br.flash = 0.08;
+  if (br.type === 'steel') { pop('CLANK', br.x + 8, br.y - 4, '#aaaaaa'); return; }
+  br.hp--;
+  if (br.hp > 0) return;
+  br.dead = true; hitCount++;
+  score += br.type === 'heck' ? 50 : 10 * (typeof br.type === 'number' ? br.type : 1);
+  burst(br.x + 8, br.y + 3, BRICK[br.type][1], 8);
+  fall(PIECE, br.x + 4, br.y + 3, rnd(-20, 0), -20);
+  fall(PIECE, br.x + 12, br.y + 3, rnd(0, 20), -20);
+  if (br.type === 'heck') { pop('OOF', br.x + 8, br.y - 4, '#1fbf5f'); kick(2, 30); }
+  else if (Math.random() < 0.15) pop(pick(['HA!', 'LOL', 'ROFL']), br.x + 8, br.y - 4, '#ffd23f');
+  if (Math.random() < T.dropChance) {
+    const k = Math.random() < 0.1 ? 'L' : pick(['W', 'M', 'S']);
+    drops.push({ k, x: br.x + 8, y: br.y + 3 });
+  }
+  // speed up the live balls a touch
+  const sp = baseSpeed();
+  for (const b of balls) if (!b.stuck) { const m = Math.hypot(b.vx, b.vy) || 1; b.vx *= sp / m; b.vy *= sp / m; }
+}
+
+function tick(dt) {
+  t += dt;
+  const py = padY();
+  wideT = Math.max(0, wideT - dt); slowT = Math.max(0, slowT - dt); smallT = Math.max(0, smallT - dt);
+  if (keyDir) padTarget = padX + keyDir * 150 * dt;
+  const half = padW() / 2;
+  padX = clamp(padTarget, LEFT + half, RIGHT - half);
+  padTarget = padX;
+
+  for (const b of balls) {
+    if (b.stuck) {
+      b.x = padX; b.y = py - 3; b.stuckT -= dt;
+      if (b.stuckT <= 0) launch(b);
+      continue;
+    }
+    b.x += b.vx * dt; b.y += b.vy * dt;
+    if (b.x < LEFT + 1.5) { b.x = LEFT + 1.5; b.vx = Math.abs(b.vx); }
+    if (b.x > RIGHT - 1.5) { b.x = RIGHT - 1.5; b.vx = -Math.abs(b.vx); }
+    if (b.y < TOP + 1.5) { b.y = TOP + 1.5; b.vy = Math.abs(b.vy); }
+    // mic stand: bounce angle depends on where the joke lands
+    if (b.vy > 0 && b.y + 1.5 >= py && b.y - 1.5 <= py + 3 && Math.abs(b.x - padX) <= half + 1.5) {
+      const off = clamp((b.x - padX) / half, -1, 1), sp = baseSpeed();
+      let a = off * 1.05;
+      if (Math.abs(a) < 0.26) a = (a < 0 || (a === 0 && Math.random() < 0.5) ? -1 : 1) * 0.26;   // never straight up
+      b.vx = Math.sin(a) * sp; b.vy = -Math.cos(a) * sp; b.y = py - 1.5;
+    }
+    // bricks
+    for (const br of bricks) {
+      if (br.dead) continue;
+      if (b.x + 1.5 < br.x || b.x - 1.5 > br.x + BW || b.y + 1.5 < br.y || b.y - 1.5 > br.y + BH) continue;
+      const ox = Math.min(b.x + 1.5 - br.x, br.x + BW - (b.x - 1.5));
+      const oy = Math.min(b.y + 1.5 - br.y, br.y + BH - (b.y - 1.5));
+      if (ox < oy) { b.vx = b.x < br.x + BW / 2 ? -Math.abs(b.vx) : Math.abs(b.vx); }
+      else { b.vy = b.y < br.y + BH / 2 ? -Math.abs(b.vy) : Math.abs(b.vy); }
+      hitBrick(br, b);
+      break;
+    }
+    if (b.y > PX.H + 4) b.dead = true;
+  }
+  balls = balls.filter(b => !b.dead);
+  bricks = bricks.filter(b => !b.dead);
+  for (const br of bricks) br.flash = Math.max(0, br.flash - dt);
+
+  if (!balls.length) {
+    hearts--; kick(5, 150); pop('BOO!', padX, py - 10, '#ff4d4d');
+    if (hearts <= 0) return gameOver();
+    newBall();
+  }
+  if (!bricks.some(b => b.type !== 'steel')) return levelClear();
+
+  // tomato throwers
+  for (const br of bricks) {
+    if (br.type !== 'heck' || balls.every(b => b.stuck)) continue;
+    br.throwT -= dt;
+    if (br.throwT <= 0) {
+      br.throwT = rnd(3, 5.5) - Math.min(1.5, level * 0.1);
+      tomatoes.push({ x: br.x + 8, y: br.y + 6, vx: clamp((padX - br.x - 8) / 3, -25, 25) });
+    }
+  }
+  for (const tm of tomatoes) {
+    tm.y += 70 * dt; tm.x += tm.vx * dt;
+    if (tm.y >= py - 1 && tm.y <= py + 4 && Math.abs(tm.x - padX) <= half + 1) {
+      tm.dead = true; smallT = 4; wideT = 0;
+      pop('SPLAT', tm.x, py - 10, '#ff4d4d'); burst(tm.x, py, '#ff4d4d', 8); kick(3, 60);
+    }
+    if (tm.y > PX.H) tm.dead = true;
+  }
+  tomatoes = tomatoes.filter(tm => !tm.dead);
+
+  // power-ups
+  for (const d of drops) {
+    d.y += 45 * dt;
+    if (d.y >= py - 3 && d.y <= py + 4 && Math.abs(d.x - padX) <= half + 4) {
+      d.dead = true;
+      if (d.k === 'W') { wideT = T.powerTime; smallT = 0; pop('WIDE MIC', d.x, py - 10, DROPS.W); }
+      if (d.k === 'S') { slowT = T.powerTime; pop('SLOW', d.x, py - 10, DROPS.S); }
+      if (d.k === 'L') { hearts++; pop('+LIFE', d.x, py - 10, DROPS.L); }
+      if (d.k === 'M') {
+        const src = balls.find(b => !b.stuck) || balls[0];
+        for (let i = 0; i < 2 && balls.length < 6; i++) {
+          const a = rnd(-0.9, 0.9), sp = baseSpeed();
+          balls.push({ x: src.x, y: src.y, vx: Math.sin(a) * sp, vy: -Math.cos(a) * sp, stuck: false });
+        }
+        pop('MULTI', d.x, py - 10, DROPS.M);
+      }
+    }
+    if (d.y > PX.H) d.dead = true;
+  }
+  drops = drops.filter(d => !d.dead);
+}
+
+// ---------- draw ----------
+function draw() {
+  const H = PX.H, py = padY();
+  ctx.fillStyle = '#1e1e1e';
+  ctx.fillRect(LEFT - 1, TOP, 1, H - TOP); ctx.fillRect(RIGHT, TOP, 1, H - TOP); ctx.fillRect(LEFT - 1, TOP - 1, RIGHT - LEFT + 2, 1);
+  if (state === 'menu') {
+    for (let c = 0; c < COLS; c++) { ctx.fillStyle = BRICK[1 + (c % 3)][1]; ctx.fillRect(BX0 + c * 17, BY0, BW, 1); }
+    ctx.fillStyle = '#aaa'; ctx.fillRect(76, H - 24, 28, 3); return;
+  }
+  for (const br of bricks) {
+    const [fill, edge] = BRICK[br.type];
+    ctx.fillStyle = br.flash > 0 ? '#ffffff' : fill; ctx.fillRect(br.x, br.y, BW, BH);
+    ctx.fillStyle = br.flash > 0 ? '#ffffff' : edge; ctx.fillRect(br.x, br.y, BW, 1);
+    if (br.type === 'heck') ctx.drawImage(HECK_FACE, br.x + 6, br.y + 1);
+    else if (br.type !== 'steel') text('BOO', br.x + 8, br.y + 1, 1, edge);
+    if (br.type === 'steel') { ctx.fillStyle = '#555'; ctx.fillRect(br.x + 2, br.y + 3, 1, 1); ctx.fillRect(br.x + 13, br.y + 3, 1, 1); }
+  }
+  for (const d of drops) {
+    const x = Math.round(d.x), y = Math.round(d.y);
+    ctx.fillStyle = '#000'; ctx.fillRect(x - 5, y - 4, 11, 8);
+    ctx.fillStyle = DROPS[d.k]; ctx.fillRect(x - 5, y - 4, 11, 1); ctx.fillRect(x - 5, y + 3, 11, 1);
+    ctx.fillRect(x - 5, y - 4, 1, 8); ctx.fillRect(x + 5, y - 4, 1, 8);
+    text(d.k, x, y - 2, 1, DROPS[d.k]);
+  }
+  for (const tm of tomatoes) ctx.drawImage(TOMATO, Math.round(tm.x - 1), Math.round(tm.y - 1));
+  // mic stand paddle
+  const w = padW(), x0 = Math.round(padX - w / 2);
+  ctx.fillStyle = smallT > 0 ? '#ff4d4d' : '#aaa'; ctx.fillRect(x0, py, w, 3);
+  ctx.fillStyle = '#ffd23f'; ctx.fillRect(Math.round(padX) - 1, py, 3, 1);
+  ctx.fillStyle = '#555'; ctx.fillRect(Math.round(padX), py + 3, 1, 6);
+  for (const b of balls) { ctx.fillStyle = '#ffd23f'; ctx.fillRect(Math.round(b.x - 1), Math.round(b.y - 1), 3, 3); }
+  if (balls.length === 1 && balls[0].stuck && (t * 3 | 0) & 1) text('TAP', padX, py - 14, 1, '#777');
+}
+
+// ---------- screens ----------
+function setState(s) {
+  state = s;
+  $('hud').classList.toggle('on', s === 'play' || s === 'pause');
+  if (s === 'play') { PX.show(null); PX.run(); } else { PX.halt(); PX.show(s); PX.redraw(); }
+}
+function showMenu() {
+  $('btnCont').style.display = unlocked > 1 ? '' : 'none';
+  $('btnCont').textContent = 'CONTINUE: LEVEL ' + unlocked;
+  PX.hs.render($('hsMenu'), HS, -1, 'LV');
+  setState('menu');
+}
+function gameOver() {
+  const lv = level, sc = score;
+  const rank = PX.hs.record(HS, score, level); score = 0;
+  $('overMsg').textContent = pick(['The BOOs won tonight.', 'Your last joke hit the floor.', 'Somebody yelled "freebird".']);
+  $('overScore').textContent = 'SCORE ' + sc + ' - LEVEL ' + lv + (rank === 0 ? ' - NEW BEST!' : '');
+  PX.hs.render($('hsOver'), HS, rank, 'LV');
+  $('btnRetry').textContent = 'TRY LEVEL ' + lv + ' AGAIN';
+  setState('over');
+}
+function levelClear() {
+  const bonus = 300 * level + hearts * 100;
+  score += bonus;
+  unlocked = Math.max(unlocked, level + 1); PX.save(UNLOCK, unlocked);
+  $('clearTitle').textContent = 'LEVEL ' + level + ' CLEARED';
+  $('clearMsg').textContent = pick(['Not a single BOO left. Pure applause.', 'The wall came down. So did the house.', 'Encore! Encore! (They mean the next level.)']);
+  $('clearScore').textContent = 'BONUS +' + bonus + ' - SCORE ' + score;
+  setState('clear');
+}
+
+PX.setup({
+  tick: dt => {
+    tick(dt);
+    PX.hud('hLvl', level);
+    PX.hud('hScore', score);
+    PX.hud('hHearts', HEART.repeat(Math.max(0, hearts)));
+    const sub = [];
+    if (wideT > 0) sub.push('WIDE ' + Math.ceil(wideT));
+    if (slowT > 0) sub.push('SLOW ' + Math.ceil(slowT));
+    if (smallT > 0) sub.push('SPLAT ' + Math.ceil(smallT));
+    PX.hud('hSub', sub.join('  '));
+  },
+  draw,
+  substeps: 6,   // small steps so the joke never skips through a brick
+});
+
+// ---------- input: drag to move, tap to launch ----------
+let dragging = false;
+window.addEventListener('pointerdown', e => {
+  if (state !== 'play' || (e.target.closest && e.target.closest('button'))) return;
+  dragging = true; padTarget = PX.toCanvas(e).x;
+  for (const b of balls) if (b.stuck) launch(b);
+});
+window.addEventListener('pointermove', e => { if (dragging && state === 'play') padTarget = PX.toCanvas(e).x; });
+window.addEventListener('pointerup', () => { dragging = false; });
+window.addEventListener('pointercancel', () => { dragging = false; });
+window.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft' || e.key === 'a') keyDir = -1;
+  else if (e.key === 'ArrowRight' || e.key === 'd') keyDir = 1;
+  else if (e.key === ' ') { for (const b of balls) if (b.stuck) launch(b); }
+  else if (e.key === 'p' || e.key === 'Escape') { if (state === 'play') setState('pause'); else if (state === 'pause') setState('play'); }
+});
+window.addEventListener('keyup', e => {
+  if ((e.key === 'ArrowLeft' || e.key === 'a') && keyDir === -1) keyDir = 0;
+  if ((e.key === 'ArrowRight' || e.key === 'd') && keyDir === 1) keyDir = 0;
+});
+PX.onHidden(() => { if (state === 'play') setState('pause'); });
+
+$('pauseBtn').onclick = () => { if (state === 'play') setState('pause'); };
+$('btnResume').onclick = () => setState('play');
+$('btnRestart').onclick = () => startLevel(level, false);
+$('btnQuit').onclick = () => { PX.hs.record(HS, score, level); score = 0; showMenu(); };
+$('btnNext').onclick = () => startLevel(level + 1, false);
+$('btnClearMenu').onclick = () => { PX.hs.record(HS, score, level); score = 0; showMenu(); };
+$('btnRetry').onclick = () => startLevel(level, true);
+$('btnCont').onclick = () => startLevel(unlocked, true);
+$('btnNew').onclick = () => startLevel(1, true);
+
+PX.fit();
+showMenu();
+window.GAME = {
+  get state() { return state; }, get level() { return level; }, get bricks() { return bricks; },
+  get balls() { return balls; }, get hearts() { return hearts; }, setPad(x) { padTarget = x; },
+};
+})();
+</script>
+</body>
+</html>

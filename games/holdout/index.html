@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en" data-root="../../">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="../../icon-180.png">
+<title>Heckler Hold-Out</title>
+<link rel="stylesheet" href="../../shared/arcade.css">
+</head>
+<body>
+<div id="wrap"><canvas id="c" width="180" height="320"></canvas></div>
+
+<div id="hud">
+  <div>
+    <div><span>LV</span> <b id="hLvl">1</b> &nbsp;<span>SCORE</span> <b id="hScore">0</b> &nbsp;<i id="hHearts"></i></div>
+    <div id="hSub"></div>
+  </div>
+  <button id="pauseBtn" aria-label="Pause">II</button>
+</div>
+<div id="banner"></div>
+
+<div class="ov on" id="menu">
+  <h1>HECKLER<br>HOLD-OUT</h1>
+  <p>Hecklers are rushing the stage. Pick a comedian at the bottom, then tap a square to place them. Hosts earn laughs, Punsters and Roasters fire jokes, Doormen block. Don't let hecklers reach the stage.</p>
+  <button class="b" id="btnCont">CONTINUE: LEVEL 2</button>
+  <button class="b alt" id="btnNew">NEW RUN (LEVEL 1)</button>
+  <a class="b alt" href="../../index.html">ARCADE</a>
+  <div class="hst">HIGH SCORES</div>
+  <table class="hs" id="hsMenu"></table>
+</div>
+
+<div class="ov" id="pause">
+  <h2>PAUSED</h2>
+  <p>The hecklers are getting another round.</p>
+  <button class="b" id="btnResume">RESUME</button>
+  <button class="b alt" id="btnRestart">RESTART LEVEL</button>
+  <button class="b alt" id="btnQuit">QUIT TO MENU</button>
+</div>
+
+<div class="ov" id="clear">
+  <h2 id="clearTitle">LEVEL CLEARED</h2>
+  <p id="clearMsg"></p>
+  <div class="big" id="clearScore"></div>
+  <button class="b" id="btnNext">NEXT LEVEL</button>
+  <button class="b alt" id="btnClearMenu">END RUN</button>
+</div>
+
+<div class="ov" id="over">
+  <h2 style="color:#ff4d4d">STAGE STORMED</h2>
+  <p id="overMsg"></p>
+  <div class="big" id="overScore"></div>
+  <div class="hst">HIGH SCORES</div>
+  <table class="hs" id="hsOver"></table>
+  <button class="b" id="btnRetry">TRY AGAIN</button>
+  <a class="b alt" href="../../index.html">ARCADE</a>
+</div>
+
+<script src="../../shared/pixel.js"></script>
+<script>
+(() => {
+'use strict';
+const { W, ctx, $, sprite, text, textS, rnd, ri, clamp, pick, pop, burst, fall, kick, HEART } = PX;
+const HS = 'oma.holdout.hs', UNLOCK = 'oma.holdout.unlocked';
+
+// ---------- tuning ----------
+const T = {
+  hearts: 3,            // per level
+  startLaughs: 100,
+  passiveLaughs: 2,     // laughs per second for free
+  killLaughs: 5,
+  hpGrowth: 1.22,       // heckler toughness per level
+  firstSpawn: 7,        // seconds to set up before the first heckler
+};
+
+// ---------- sprites ----------
+const S = {
+  host:  sprite(['.ppp.', '.fff.', 'hhhhh', 'fhhhf', '.hhh.', '.l.l.', '.l.l.']),
+  pun:   sprite(['.hhh.', '.fff.', 'sssss', 'fsssf', '.sss.', '.l.l.', '.l.l.']),
+  roast: sprite(['.rrr.', '.fff.', 'ooooo', 'fooof', '.ooo.', '.l.l.', '.l.l.']),
+  door:  sprite(['..ggg..', '..fff..', '.mmmmm.', 'mmmmmmm', 'fmmmmmf', '.mmmmm.', '.mm.mm.', '.mm.mm.']),
+};
+const HROWS = {
+  normal: ['.ggg.', '.fff.', 'rrrrr', 'frrrf', '.rrr.', '.d.d.', '.d..d'],
+  drunk:  ['.ggg.', '.fff.', 'yyyyy', 'fyyyf', '.yyy.', '.d.d.', '.d..d'],
+  big:    ['..ggg..', '..fff..', '.rrrrr.', 'rrrrrrr', 'frrrrrf', '.rrrrr.', '.dd.dd.', '.dd.dd.'],
+  boss:   ['....ggggggg....', '...gfffffffg...', '...fkkkfkkkf...', '...fffffffff...', '...fffdddfff...',
+           '....fffffff....', '..pppppwppppp..', '.ppppppwpppppp.', 'pppppppwppppppp', 'ff.ppppwpppp.ff',
+           'ff.ppppwpppp.ff', '...ppppppppp...', '...ppp...ppp...', '...ppp...ppp...', '...ggg...ggg...'],
+};
+const HS_SPR = {}, HS_WHITE = {};
+for (const k in HROWS) { HS_SPR[k] = sprite(HROWS[k]); HS_WHITE[k] = sprite(HROWS[k], '#ffffff'); }
+
+const UNITS = {   // cost, hp, fire interval, damage, pierce
+  host:  { cost: 25,  hp: 30,  name: 'HOST' },
+  pun:   { cost: 50,  hp: 30,  every: 0.6, dmg: 6,  pierce: 1, col: '#3fd0ff', name: 'PUN' },
+  roast: { cost: 100, hp: 30,  every: 1.7, dmg: 22, pierce: 3, col: '#ff9f1c', name: 'ROAST' },
+  door:  { cost: 50,  hp: 160, name: 'DOOR' },
+};
+const SLOTS = ['host', 'pun', 'roast', 'door'];
+const HECK = {   // base hp, speed px/s, damage per second to a comedian
+  normal: { hp: 24,  spd: 9,  dps: 6 },
+  drunk:  { hp: 14,  spd: 17, dps: 4 },
+  big:    { hp: 80,  spd: 5,  dps: 12 },
+  boss:   { hp: 420, spd: 4,  dps: 25 },
+};
+
+// ---------- layout (depends on screen height) ----------
+const COLS = 5, ROWS = 6, CW = 32, GX = 10, GY = 44;
+let CH = 26;
+const gridBottom = () => GY + ROWS * CH;
+const stageY = () => gridBottom() + 4;
+const barY = () => PX.H - 38;
+const cellX = c => GX + c * CW + CW / 2;
+const cellY = r => GY + r * CH + CH / 2;
+
+// ---------- state ----------
+let state = 'menu', level = 1, score = 0, hearts = T.hearts, laughs = 0, t = 0;
+let sel = 'pun', units = [], hecks = [], bullets = [];
+let toSpawn = 0, spawnT = 0, bossDue = false, bossOut = false;
+let unlocked = PX.load(UNLOCK, 1);
+
+function startLevel(lv, newRun) {
+  level = lv;
+  if (newRun) score = 0;
+  hearts = T.hearts; laughs = T.startLaughs; t = 0;
+  units = []; hecks = []; bullets = [];
+  toSpawn = 6 + 3 * lv; spawnT = T.firstSpawn; bossDue = true; bossOut = false;
+  PX.clearFx();
+  setState('play');
+  PX.banner('LEVEL ' + lv + ' - GET READY');
+}
+
+function spawnHeckler(kind) {
+  const b = HECK[kind];
+  const hp = b.hp * Math.pow(T.hpGrowth, level - 1);
+  const col = ri(0, COLS - 1);
+  hecks.push({ kind, col, x: cellX(col), y: GY - 18, hp, max: hp, spd: b.spd, dps: b.dps, flash: 0, ph: rnd(0, 6) });
+}
+
+// ---------- update ----------
+function tick(dt) {
+  t += dt;
+  laughs += T.passiveLaughs * dt;
+
+  // spawning: regular hecklers, then the boss
+  spawnT -= dt;
+  if (toSpawn > 0 && spawnT <= 0) {
+    const r = Math.random();
+    const kind = level >= 3 && r < 0.15 ? 'big' : level >= 2 && r < 0.4 ? 'drunk' : 'normal';
+    spawnHeckler(kind);
+    toSpawn--;
+    const progress = 1 - toSpawn / (6 + 3 * level);
+    spawnT = Math.max(1.1, 4 - level * 0.25 - progress * 1.6);
+  } else if (toSpawn === 0 && bossDue && spawnT <= 0) {
+    bossDue = false; bossOut = true;
+    spawnHeckler('boss');
+    PX.banner('HERE COMES THE BIG HECKLER');
+  }
+
+  // comedians
+  for (const u of units) {
+    const d = UNITS[u.kind];
+    u.flash = Math.max(0, u.flash - dt);
+    if (u.kind === 'host') {
+      u.cd -= dt;
+      if (u.cd <= 0) { u.cd = 7; laughs += 25; pop('+25', u.x, u.y - 10, '#ffd23f'); }
+    } else if (d.every) {
+      u.cd -= dt;
+      const target = hecks.some(h => h.col === u.col && h.y < u.y);
+      if (u.cd <= 0 && target) {
+        u.cd = d.every;
+        bullets.push({ col: u.col, x: u.x + (u.kind === 'pun' ? ri(-1, 1) : 0), y: u.y - 6, dmg: d.dmg, pierce: d.pierce,
+                       col2: d.col, big: u.kind === 'roast', hitList: [] });
+      }
+    }
+  }
+
+  // jokes fly up their column
+  for (const b of bullets) {
+    b.y -= 150 * dt;
+    if (b.y < GY - 24) { b.dead = true; continue; }
+    for (const h of hecks) {
+      if (h.col !== b.col || h.dead || b.hitList.includes(h)) continue;
+      const hh = h.kind === 'boss' ? 14 : h.kind === 'big' ? 8 : 6;
+      if (Math.abs(h.y - b.y) < hh) {
+        h.hp -= b.dmg; h.flash = 0.1; h.y -= h.kind === 'boss' ? 0.3 : 1.2;    // knockback
+        b.hitList.push(h); b.pierce--;
+        if (h.hp <= 0) killHeckler(h);
+        if (b.pierce <= 0) { b.dead = true; break; }
+      }
+    }
+  }
+  bullets = bullets.filter(b => !b.dead);
+
+  // hecklers walk down; a comedian in the way gets heckled
+  for (const h of hecks) {
+    if (h.dead) continue;
+    h.flash = Math.max(0, h.flash - dt);
+    const reach = h.kind === 'boss' ? 14 : 8;
+    const block = units.find(u => u.col === h.col && u.y > h.y && u.y - h.y < reach + 4);
+    if (block) {
+      block.hp -= h.dps * dt; block.flash = 0.06;
+      if (Math.random() < dt * 0.8) pop(pick(['BOO', 'BORING', 'GET OFF']), h.x, h.y - 10, '#ff4d4d');
+      if (block.hp <= 0) {
+        block.dead = true;
+        fall(S[block.kind], block.x, block.y, rnd(-20, 20), -30);
+        kick(2, 40);
+      }
+    } else {
+      h.y += h.spd * dt;
+      if (h.kind === 'drunk') h.x = cellX(h.col) + Math.sin(t * 4 + h.ph) * 3;
+    }
+    if (h.y >= stageY()) {
+      h.dead = true;
+      hearts--; kick(5, 150);
+      pop('HECKLED!', h.x, stageY() - 8, '#ff4d4d');
+      if (h.kind === 'boss') hearts = 0;
+      if (hearts <= 0) return gameOver();
+    }
+  }
+  units = units.filter(u => !u.dead);
+  hecks = hecks.filter(h => !h.dead);
+
+  if (toSpawn === 0 && !bossDue && hecks.length === 0) return levelClear();
+}
+
+function killHeckler(h) {
+  h.dead = true;
+  score += h.kind === 'boss' ? 500 : h.kind === 'big' ? 40 : 10;
+  laughs += T.killLaughs;
+  fall(HS_SPR[h.kind], h.x, h.y, rnd(-25, 25), -rnd(30, 50));
+  burst(h.x, h.y, '#ff4d4d', h.kind === 'boss' ? 20 : 4);
+  if (h.kind === 'boss') { kick(6, 200); pop('BOOM!', h.x, h.y - 14, '#ffd23f'); }
+  else if (Math.random() < 0.4) pop(pick(['HA!', 'LOL', 'ROFL', 'OOF']), h.x, h.y - 8, '#ffd23f');
+}
+
+// ---------- draw ----------
+function draw() {
+  const H = PX.H;
+  // grid: faint corner dots only
+  ctx.fillStyle = '#1a1a1a';
+  for (let r = 0; r <= ROWS; r++) for (let c = 0; c <= COLS; c++) ctx.fillRect(GX + c * CW, GY + r * CH, 1, 1);
+  // stage
+  const sy = stageY();
+  ctx.fillStyle = '#2a0f3a'; ctx.fillRect(GX, sy, COLS * CW, 10);
+  ctx.fillStyle = '#9b4dff'; ctx.fillRect(GX, sy, COLS * CW, 1);
+  text('STAGE', W / 2, sy + 3, 1, '#9b4dff');
+  if (state === 'menu') { ctx.drawImage(S.pun, 60, sy - 12); ctx.drawImage(S.roast, 88, sy - 12); ctx.drawImage(S.host, 116, sy - 12); return; }
+
+  // comedians
+  for (const u of units) {
+    const s = S[u.kind];
+    ctx.drawImage(s, Math.round(u.x - s.width / 2), Math.round(u.y - s.height / 2));
+    const d = UNITS[u.kind];
+    if (u.hp < d.hp) {
+      ctx.fillStyle = '#331111'; ctx.fillRect(Math.round(u.x - 5), Math.round(u.y + 6), 10, 1);
+      ctx.fillStyle = u.flash > 0 ? '#fff' : '#3c3'; ctx.fillRect(Math.round(u.x - 5), Math.round(u.y + 6), Math.max(1, Math.round(10 * u.hp / d.hp)), 1);
+    }
+    if (u.kind === 'host') { ctx.fillStyle = '#ffd23f'; ctx.fillRect(Math.round(u.x + 3), Math.round(u.y - 7), 1, 1); }
+  }
+  // hecklers
+  for (const h of hecks) {
+    const s = (h.flash > 0 ? HS_WHITE : HS_SPR)[h.kind];
+    ctx.drawImage(s, Math.round(h.x - s.width / 2), Math.round(h.y - s.height / 2));
+    if (h.hp < h.max) {
+      const w = h.kind === 'boss' ? 16 : 8;
+      ctx.fillStyle = '#331111'; ctx.fillRect(Math.round(h.x - w / 2), Math.round(h.y - s.height / 2 - 3), w, 1);
+      ctx.fillStyle = '#ff4d4d'; ctx.fillRect(Math.round(h.x - w / 2), Math.round(h.y - s.height / 2 - 3), Math.max(1, Math.round(w * h.hp / h.max)), 1);
+    }
+  }
+  for (const b of bullets) { ctx.fillStyle = b.col2; ctx.fillRect(Math.round(b.x), Math.round(b.y), b.big ? 2 : 1, b.big ? 3 : 2); }
+
+  // toolbar
+  const by = barY(), sw = W / 4;
+  SLOTS.forEach((k, i) => {
+    const d = UNITS[k], x0 = Math.round(i * sw), afford = laughs >= d.cost;
+    ctx.globalAlpha = afford ? 1 : 0.35;
+    ctx.fillStyle = k === sel ? '#ffd23f' : '#333';
+    ctx.fillRect(x0 + 2, by, sw - 4, 1); ctx.fillRect(x0 + 2, by + 34, sw - 4, 1);
+    ctx.fillRect(x0 + 2, by, 1, 35); ctx.fillRect(x0 + sw - 3, by, 1, 35);
+    const s = S[k];
+    ctx.drawImage(s, Math.round(x0 + sw / 2 - s.width), by + 4, s.width * 2, s.height * 2);
+    text(d.cost, x0 + sw / 2, by + 26, 1, afford ? '#ffd23f' : '#777');
+    ctx.globalAlpha = 1;
+  });
+}
+
+// ---------- screens ----------
+function setState(s) {
+  state = s;
+  $('hud').classList.toggle('on', s === 'play' || s === 'pause');
+  if (s === 'play') { PX.show(null); PX.run(); } else { PX.halt(); PX.show(s); PX.redraw(); }
+}
+function showMenu() {
+  $('btnCont').style.display = unlocked > 1 ? '' : 'none';
+  $('btnCont').textContent = 'CONTINUE: LEVEL ' + unlocked;
+  PX.hs.render($('hsMenu'), HS, -1, 'LV');
+  setState('menu');
+}
+function gameOver() {
+  const lv = level, sc = score;
+  const rank = PX.hs.record(HS, score, level); score = 0;
+  $('overMsg').textContent = pick(['The hecklers took the mic.', 'Someone started a slow clap. Not the good kind.', 'Security has left the building.']);
+  $('overScore').textContent = 'SCORE ' + sc + ' - LEVEL ' + lv + (rank === 0 ? ' - NEW BEST!' : '');
+  PX.hs.render($('hsOver'), HS, rank, 'LV');
+  $('btnRetry').textContent = 'TRY LEVEL ' + lv + ' AGAIN';
+  setState('over');
+}
+function levelClear() {
+  const bonus = 200 * level + hearts * 100;
+  score += bonus;
+  unlocked = Math.max(unlocked, level + 1); PX.save(UNLOCK, unlocked);
+  $('clearTitle').textContent = 'LEVEL ' + level + ' CLEARED';
+  $('clearMsg').textContent = pick(['The room is yours. Tip your bartender.', 'Standing ovation. Well, one guy stood up to leave.', 'The hecklers went home to write bad reviews.']);
+  $('clearScore').textContent = 'BONUS +' + bonus + ' - SCORE ' + score;
+  setState('clear');
+}
+
+PX.setup({
+  tick: dt => {
+    tick(dt);
+    PX.hud('hLvl', level);
+    PX.hud('hScore', score);
+    PX.hud('hHearts', HEART.repeat(Math.max(0, hearts)));
+    PX.hud('hSub', 'LAUGHS ' + Math.floor(laughs));
+  },
+  draw,
+  substeps: 2,
+  onResize: () => { CH = clamp(Math.floor((PX.H - 110) / ROWS), 24, 34); },
+});
+
+// ---------- input: pick a comedian in the bar, tap a square to place ----------
+window.addEventListener('pointerdown', e => {
+  if (state !== 'play' || (e.target.closest && e.target.closest('button'))) return;
+  const p = PX.toCanvas(e);
+  if (p.y >= barY()) { sel = SLOTS[clamp(Math.floor(p.x / (W / 4)), 0, 3)]; return; }
+  const c = Math.floor((p.x - GX) / CW), r = Math.floor((p.y - GY) / CH);
+  if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return;
+  if (units.some(u => u.col === c && u.row === r)) return;
+  const d = UNITS[sel];
+  if (laughs < d.cost) { pop('NEED ' + d.cost, cellX(c), cellY(r) - 8, '#ff4d4d'); return; }
+  laughs -= d.cost;
+  units.push({ kind: sel, col: c, row: r, x: cellX(c), y: cellY(r), hp: d.hp, cd: sel === 'host' ? 3 : 0, flash: 0 });
+  burst(cellX(c), cellY(r), '#ffd23f', 5);
+});
+window.addEventListener('keydown', e => {
+  if (e.key >= '1' && e.key <= '4') sel = SLOTS[+e.key - 1];
+  else if (e.key === 'p' || e.key === 'Escape') { if (state === 'play') setState('pause'); else if (state === 'pause') setState('play'); }
+});
+PX.onHidden(() => { if (state === 'play') setState('pause'); });
+
+$('pauseBtn').onclick = () => { if (state === 'play') setState('pause'); };
+$('btnResume').onclick = () => setState('play');
+$('btnRestart').onclick = () => startLevel(level, false);
+$('btnQuit').onclick = () => { PX.hs.record(HS, score, level); score = 0; showMenu(); };
+$('btnNext').onclick = () => startLevel(level + 1, false);
+$('btnClearMenu').onclick = () => { PX.hs.record(HS, score, level); score = 0; showMenu(); };
+$('btnRetry').onclick = () => startLevel(level, true);
+$('btnCont').onclick = () => startLevel(unlocked, true);
+$('btnNew').onclick = () => startLevel(1, true);
+
+PX.fit();
+showMenu();
+window.GAME = {
+  get state() { return state; }, get level() { return level; }, get laughs() { return laughs; },
+  get units() { return units; }, get hecks() { return hecks; }, get hearts() { return hearts; },
+  place(kind, c, r) { sel = kind; const ev = { clientX: 0, clientY: 0 }; return { kind, c, r, ev }; },
+};
+})();
+</script>
+</body>
+</html>
