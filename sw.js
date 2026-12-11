@@ -1,15 +1,24 @@
 // Offline cache for Open Mic Arcade.
-// Serves from cache first (works in airplane mode), refreshes the cache in the background when online.
-// Bump CACHE whenever a file is added, renamed or changed, so phones pick up the update.
-const CACHE = 'oma-v2';
+// Network first: when online, every page load fetches fresh files (bypassing the browser's HTTP cache) and
+// stores them; when offline or the network is slow (3 s), the cached copy is served, so airplane mode works.
+// Bump CACHE (and VERSION in shared/pixel.js) whenever a file is added, renamed or changed.
+const CACHE = 'oma-v3';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './icon-180.png', './icon-512.png',
   './shared/arcade.css', './shared/pixel.js',
-  './games/rush/index.html', './games/train/index.html', './games/holdout/index.html', './games/breakout/index.html',
+  './games/rush/index.html', './games/train/index.html', './games/holdout/index.html',
+  './games/breakout/index.html', './games/pinball/index.html',
 ];
 
 self.addEventListener('install', e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting()));
+  e.waitUntil(
+    caches.open(CACHE)
+      .then(c => Promise.all(FILES.map(f => fetch(new Request(f, { cache: 'reload' })).then(r => {
+        if (!r.ok) throw new Error(f + ' ' + r.status);
+        return c.put(f, r);
+      }))))
+      .then(() => self.skipWaiting())
+  );
 });
 
 self.addEventListener('activate', e => {
@@ -21,15 +30,23 @@ self.addEventListener('activate', e => {
 });
 
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET') return;
-  e.respondWith(
-    caches.open(CACHE).then(cache =>
-      cache.match(e.request, { ignoreSearch: true }).then(hit => {
-        const net = fetch(e.request)
-          .then(res => { if (res.ok) cache.put(e.request, res.clone()); return res; })
-          .catch(() => hit || cache.match('./index.html'));
-        return hit || net;
-      })
-    )
-  );
+  if (e.request.method !== 'GET' || !e.request.url.startsWith(self.location.origin)) return;
+  e.respondWith((async () => {
+    const cache = await caches.open(CACHE);
+    // fetch by URL: a navigation Request can't be re-sent with new options
+    const net = fetch(e.request.url, { cache: 'no-cache' }).then(res => {
+      if (res.ok) cache.put(e.request, res.clone());
+      return res;
+    });
+    net.catch(() => {});
+    const slow = new Promise(r => setTimeout(r, 3000));
+    try {
+      const res = await Promise.race([net, slow]);
+      if (res) return res;
+    } catch (err) { /* offline: fall through to the cache */ }
+    const hit = await cache.match(e.request, { ignoreSearch: true });
+    if (hit) return hit;
+    try { return await net; }
+    catch (err) { return (await cache.match('./index.html')) || Response.error(); }
+  })());
 });

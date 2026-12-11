@@ -52,7 +52,10 @@ const GAMES = [
     hs: 'oma.holdout.hs', icon: ['.ggg...', '.fff...', 'rrrrr..', 'frrrf..', '.rrr...', '.d.d...', '.d..d..'] },
   { id: 'breakout', name: 'STAGE BREAKOUT', desc: 'Bounce jokes off the mic stand and smash the wall of BOOs.',
     hs: 'oma.breakout.hs', icon: ['rrr.ooo', 'rrr.ooo', '.......', 'ppp.rrr', 'ppp.rrr', '...h...', '.mmmmm.'] },
+  { id: 'pinball', name: 'COMEDY CLUB PINBALL', desc: 'Mic bumpers, brick walls, the green room. Every bonus gets a one-liner.',
+    hs: 'oma.pinball.hs', icon: ['p.....p', 'p.mmm.p', 'p.mwm.p', 'p.mmm.p', 'p..s..p', 'pss.ssp', 'ppppppp'] },
 ];
+const VERSION = 'v3 - 2026-12-11';   // keep in step with CACHE in sw.js
 
 const list = $('list');
 list.style.cssText = 'display:flex;flex-direction:column;gap:10px;width:100%;align-items:center';
@@ -86,6 +89,7 @@ $('hint').textContent = standalone
   : location.protocol.startsWith('http')
     ? 'iPhone: tap Share, then Add to Home Screen. Open it once, then it works offline.'
     : 'Playing from a file on this computer.';
+$('hint').insertAdjacentHTML('beforeend', '<br><br><span style="color:#444">' + VERSION + '</span>');
 })();
 </script>
 </body>

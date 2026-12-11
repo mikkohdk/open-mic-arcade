@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="en" data-root="../../">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="../../icon-180.png">
+<title>Comedy Club Pinball</title>
+<link rel="stylesheet" href="../../shared/arcade.css">
+</head>
+<body>
+<div id="wrap"><canvas id="c" width="180" height="320"></canvas></div>
+
+<div id="hud">
+  <div>
+    <div><span>SCORE</span> <b id="hScore">0</b> &nbsp;<span>BALL</span> <b id="hBall">1</b></div>
+    <div id="hSub"></div>
+  </div>
+  <button id="pauseBtn" aria-label="Pause">II</button>
+</div>
+<div id="banner"></div>
+
+<div class="ov on" id="menu">
+  <h1>COMEDY CLUB<br>PINBALL</h1>
+  <p>Hold the left or right side of the screen to flip. Tap to launch. Light M-I-C, knock down the brick wall, buy two drinks, and sneak into the green room.</p>
+  <button class="b" id="btnPlay">PLAY</button>
+  <a class="b alt" href="../../index.html">ARCADE</a>
+  <div class="hst">HIGH SCORES</div>
+  <table class="hs" id="hsMenu"></table>
+</div>
+
+<div class="ov" id="pause">
+  <h2>PAUSED</h2>
+  <p>The ball is having a smoke break.</p>
+  <button class="b" id="btnResume">RESUME</button>
+  <button class="b alt" id="btnQuit">QUIT TO MENU</button>
+</div>
+
+<div class="ov" id="over">
+  <h2 style="color:#ff4d4d">THAT'S OUR SHOW</h2>
+  <p id="overMsg"></p>
+  <div class="big" id="overScore"></div>
+  <div class="hst">HIGH SCORES</div>
+  <table class="hs" id="hsOver"></table>
+  <button class="b" id="btnRetry">PLAY AGAIN</button>
+  <a class="b alt" href="../../index.html">ARCADE</a>
+</div>
+
+<script src="../../shared/pixel.js"></script>
+<script>
+(() => {
+'use strict';
+const { W, ctx, $, sprite, text, textS, rnd, ri, clamp, pick, pop, burst, kick } = PX;
+const HS = 'oma.pinball.hs';
+
+// ---------- tuning ----------
+const T = {
+  balls: 3,
+  gravity: 250,         // px/s^2
+  maxSpeed: 520,
+  launch: 460,          // plunger speed
+  flipUp: 22,           // flipper speed, rad/s
+  flipDown: 12,
+  ballSave: 5,          // seconds after launch where a drain gives the ball back
+  bumperKick: 150,
+  slingKick: 170,
+};
+const BR = 2.5;         // ball radius
+
+// ---------- phrases ----------
+const SAY = {
+  bumper: ['HA!', 'ZING!', 'BA DUM TSS', 'LOL', 'OOF', 'NICE ONE'],
+  sling: ['HECKLED!', 'BOO!', 'SIT DOWN!', 'WHO ASKED?'],
+  mic: ['MIC CHECK 1 2!', 'IS THIS THING ON?', 'TESTING TESTING'],
+  wall: ['BRICK WALL! TOUGH CROWD', 'CRICKETS... THEN APPLAUSE', 'THE WALL LAUGHED!'],
+  wallHit: ['THUD', 'KNOCK', 'BRICK!'],
+  drink: ['TWO DRINK MINIMUM!', 'TIP YOUR BARTENDER', 'CHEERS!'],
+  green: ['GREEN ROOM! FREE NACHOS', 'BACKSTAGE PASS!', 'YOU MET THE HEADLINER', 'GREEN ROOM: WARM HUMMUS'],
+  save: ['FREEBIE! THE HOST LIKES YOU', 'DO-OVER! NOBODY SAW THAT'],
+  drain: ['BOOED OFF', 'SHE SAID WHAT?', 'CRICKETS'],
+  mult: ['ENCORE!', 'STANDING OVATION!', 'THEY LOVE YOU!'],
+};
+
+// ---------- table geometry (bottom part follows the screen height) ----------
+let segs = [], flippers = [], bumpers = [], wallT = [], lanes = [], drinkT = null, green = null;
+const LANE_X0 = 160, LANE_X1 = 172;
+function buildTable() {
+  const B = PX.H;
+  segs = [];
+  const S = (x1, y1, x2, y2, kind) => segs.push({ x1, y1, x2, y2, kind: kind || 'wall', flash: 0 });
+  // top arch
+  S(8, 44, 18, 24); S(18, 24, 44, 11); S(44, 11, 124, 9); S(124, 9, 152, 15); S(152, 15, 172, 36);
+  S(8, 44, 8, B - 84);                     // left wall
+  S(8, B - 84, 46, B - 46);                // left inlane slope to flipper
+  S(LANE_X0, 70, LANE_X0, B - 84);         // right wall (left side of the plunger lane)
+  S(LANE_X0, B - 84, 122, B - 46);         // right inlane slope
+  S(LANE_X0, B - 84, LANE_X0, B - 10);     // plunger lane inner wall
+  S(LANE_X1, 36, LANE_X1, B - 10);         // plunger lane outer wall
+  S(LANE_X0, B - 10, LANE_X1, B - 10);     // plunger floor
+  // slingshots (the hecklers): kick the ball away
+  S(20, B - 120, 34, B - 92, 'sling'); S(34, B - 92, 20, B - 92); S(20, B - 92, 20, B - 120);
+  S(148, B - 120, 134, B - 92, 'sling'); S(134, B - 92, 148, B - 92); S(148, B - 92, 148, B - 120);
+  // M-I-C lane posts at the top
+  for (const x of [48, 72, 96, 120]) S(x, 18, x, 32);
+  // green room funnel ledge (right side)
+  S(132, 128, 142, 140); S(156, 124, 152, 140);
+
+  flippers = [
+    { px: 46, py: B - 46, len: 34, rest: 0.5, up: -0.45, a: 0.5, w: 0, side: -1, on: false },
+    { px: 122, py: B - 46, len: 34, rest: Math.PI - 0.5, up: Math.PI + 0.45, a: Math.PI - 0.5, w: 0, side: 1, on: false },
+  ];
+  bumpers = [{ x: 62, y: 78, r: 7, flash: 0 }, { x: 106, y: 78, r: 7, flash: 0 }, { x: 84, y: 104, r: 7, flash: 0 }];
+  wallT = [0, 1, 2].map(i => ({ x: 9, y: 132 + i * 13, h: 9, down: false, flash: 0 }));
+  lanes = [48, 72, 96].map((x, i) => ({ x: x + 12, lit: false, ch: 'MIC'[i] }));
+  drinkT = { x: LANE_X0 - 1, y: Math.max(175, B - 150), h: 12, flash: 0, count: 0 };
+  green = { x: 146, y: 146, r: 5 };
+}
+
+// ---------- state ----------
+let state = 'menu', score = 0, ballNo = 1, mult = 1, t = 0;
+let ball = null, held = 0, saveT = 0, inLane = true, wallReset = 0, greenCD = 0;
+const keys = { l: false, r: false };
+const touches = new Map();
+
+const lastGood = [100, 100];
+function newBall() {
+  ball = { x: (LANE_X0 + LANE_X1) / 2, y: PX.H - 14, vx: 0, vy: 0 };
+  inLane = true; held = 0;
+  lastGood[0] = ball.x; lastGood[1] = ball.y;
+}
+function start() {
+  score = 0; ballNo = 1; mult = 1; t = 0;
+  buildTable(); newBall();
+  for (const l of lanes) l.lit = false;
+  PX.clearFx();
+  setState('play');
+  PX.banner('TAP TO LAUNCH');
+}
+function add(points, x, y, say, col) {
+  score += points * mult;
+  if (say) pop(say, x, y, col || '#ffd23f');
+}
+function launch() {
+  if (!inLane || ball.y < PX.H - 30) return;
+  ball.vy = -T.launch * rnd(0.95, 1.05); inLane = false; saveT = T.ballSave;
+}
+
+// ---------- physics ----------
+function hitSeg(b, x1, y1, x2, y2, rest, surf) {
+  const dx = x2 - x1, dy = y2 - y1, L2 = dx * dx + dy * dy || 1;
+  const u = clamp(((b.x - x1) * dx + (b.y - y1) * dy) / L2, 0, 1);
+  const px = x1 + dx * u, py = y1 + dy * u;
+  let nx = b.x - px, ny = b.y - py;
+  const d = Math.hypot(nx, ny), R = BR + 1;
+  if (d >= R || d === 0) return null;
+  nx /= d; ny /= d;
+  b.x = px + nx * R; b.y = py + ny * R;
+  const sv = surf ? surf(px, py) : [0, 0];
+  const vn = (b.vx - sv[0]) * nx + (b.vy - sv[1]) * ny;
+  if (vn < 0) { b.vx -= (1 + rest) * vn * nx; b.vy -= (1 + rest) * vn * ny; }
+  return [nx, ny];
+}
+
+function outside(b, B) {
+  if (b.x < 8 || b.x > LANE_X1 || b.y < 8) return true;
+  if (b.x < 46 && b.y > B - 84 + (b.x - 8) + 1) return true;                  // under the left inlane slope
+  if (b.x > 122 && b.x < LANE_X0 && b.y > B - 84 + (LANE_X0 - b.x) + 1) return true; // under the right one
+  return false;
+}
+
+function tick(dt) {
+  t += dt;
+  const B = PX.H;
+  // flippers
+  for (const f of flippers) {
+    const on = f.side < 0 ? (keys.l || [...touches.values()].includes(-1)) : (keys.r || [...touches.values()].includes(1));
+    const target = on ? f.up : f.rest, prev = f.a;
+    const sp = (on ? T.flipUp : T.flipDown) * dt;
+    f.a += clamp(target - f.a, -sp, sp);
+    f.w = (f.a - prev) / dt;
+  }
+  for (const s of segs) s.flash = Math.max(0, s.flash - dt);
+  for (const bp of bumpers) bp.flash = Math.max(0, bp.flash - dt);
+  for (const w of wallT) w.flash = Math.max(0, w.flash - dt);
+  drinkT.flash = Math.max(0, drinkT.flash - dt);
+  saveT = Math.max(0, saveT - dt);
+  greenCD = Math.max(0, greenCD - dt);
+  if (wallReset > 0) { wallReset -= dt; if (wallReset <= 0) for (const w of wallT) w.down = false; }
+
+  const b = ball;
+  if (held > 0) {                                  // sitting in the green room
+    held -= dt;
+    b.x = green.x; b.y = green.y; b.vx = 0; b.vy = 0;
+    if (held <= 0) { b.vx = -230; b.vy = -60; b.x -= 8; greenCD = 4; kick(2, 40); }
+    return;
+  }
+  if (inLane && b.vy === 0) { b.x = (LANE_X0 + LANE_X1) / 2; b.y = B - 14; return; }
+
+  b.vy += T.gravity * dt;
+  const sp = Math.hypot(b.vx, b.vy);
+  if (sp > T.maxSpeed) { b.vx *= T.maxSpeed / sp; b.vy *= T.maxSpeed / sp; }
+  b.x += b.vx * dt; b.y += b.vy * dt;
+  if (b.x < LANE_X0) inLane = false;
+  // a weak launch rolls back down the lane: put it back on the plunger
+  if (b.x > LANE_X0 && b.y > B - 20 && b.vy >= 0 && b.vy < 60) { newBall(); return; }
+
+  // walls and slingshots
+  for (const s of segs) {
+    const n = hitSeg(b, s.x1, s.y1, s.x2, s.y2, s.kind === 'sling' ? 0.4 : 0.45);
+    if (n && s.kind === 'sling' && Math.hypot(b.vx, b.vy) > 40) {
+      b.vx += n[0] * T.slingKick; b.vy += n[1] * T.slingKick; s.flash = 0.12;
+      add(50, b.x, b.y - 8, pick(SAY.sling), '#ff4d4d'); kick(1);
+    }
+  }
+  // flippers: the moving surface adds its own speed to the ball
+  for (const f of flippers) {
+    const tx = f.px + Math.cos(f.a) * f.len, ty = f.py + Math.sin(f.a) * f.len;
+    hitSeg(b, f.px, f.py, tx, ty, 0.3, (x, y) => [-(y - f.py) * f.w, (x - f.px) * f.w]);
+  }
+  // bumpers (mics)
+  for (const bp of bumpers) {
+    const dx = b.x - bp.x, dy = b.y - bp.y, d = Math.hypot(dx, dy);
+    if (d < bp.r + BR && d > 0) {
+      const nx = dx / d, ny = dy / d;
+      b.x = bp.x + nx * (bp.r + BR); b.y = bp.y + ny * (bp.r + BR);
+      const vn = b.vx * nx + b.vy * ny;
+      b.vx -= 2 * vn * nx; b.vy -= 2 * vn * ny;
+      b.vx += nx * T.bumperKick; b.vy += ny * T.bumperKick;
+      bp.flash = 0.15; burst(bp.x + nx * bp.r, bp.y + ny * bp.r, '#ffffff', 4);
+      add(100, bp.x, bp.y - 12, Math.random() < 0.6 ? pick(SAY.bumper) : null); kick(1, 15);
+    }
+  }
+  // brick wall drop targets (left wall)
+  for (const w of wallT) {
+    if (w.down) continue;
+    if (b.x - BR < w.x + 3 && b.y > w.y - BR && b.y < w.y + w.h + BR && b.vx < 0) {
+      b.x = w.x + 3 + BR; b.vx = Math.abs(b.vx) * 0.6 + 30;
+      w.down = true; w.flash = 0.2; burst(w.x + 2, w.y + 4, '#a0622d', 6);
+      add(250, 40, w.y, pick(SAY.wallHit), '#a0622d');
+      if (wallT.every(q => q.down)) { add(2500, 60, w.y - 14); PX.banner(pick(SAY.wall)); kick(3, 80); wallReset = 1.2; }
+    }
+  }
+  // two drink minimum target (right wall)
+  if (b.x + BR > drinkT.x - 2 && b.x < LANE_X0 && b.y > drinkT.y && b.y < drinkT.y + drinkT.h && b.vx > 0) {
+    b.x = drinkT.x - 2 - BR; b.vx = -Math.abs(b.vx) * 0.7 - 20; drinkT.flash = 0.2;
+    drinkT.count++;
+    if (drinkT.count % 2 === 0) { add(1500, 120, drinkT.y - 10); PX.banner(pick(SAY.drink)); }
+    else add(300, 120, drinkT.y - 10, 'ONE MORE DRINK', '#3fd0ff');
+  }
+  // M-I-C rollover lanes
+  for (const l of lanes) {
+    if (!l.lit && Math.abs(b.x - l.x) < 6 && b.y > 18 && b.y < 32) {
+      l.lit = true; add(200, l.x, 40, l.ch + '!', '#ffd23f');
+      if (lanes.every(q => q.lit)) {
+        mult = Math.min(5, mult + 1);
+        add(1000, 84, 48);
+        PX.banner(pick(SAY.mic) + ' x' + mult);
+        setTimeout(() => lanes.forEach(q => { q.lit = false; }), 600);
+      }
+    }
+  }
+  // green room saucer: a slow ball drops in
+  if (greenCD <= 0 && Math.hypot(b.x - green.x, b.y - green.y) < green.r && Math.hypot(b.vx, b.vy) < 200) {
+    held = 1.4; add(1500, green.x - 20, green.y - 12);
+    PX.banner(pick(SAY.green)); burst(green.x, green.y, '#1fbf5f', 10); kick(2, 60);
+  }
+  // safety net: a ball that slipped through a wall corner goes back to its last good spot
+  if (outside(b, B)) { b.x = lastGood[0]; b.y = lastGood[1]; b.vx *= -0.5; b.vy *= -0.5; }
+  else { lastGood[0] = b.x; lastGood[1] = b.y; }
+  // drain
+  if (b.y > B + 6) {
+    if (saveT > 0) { PX.banner(pick(SAY.save)); newBall(); return; }
+    ballNo++; kick(4, 150);
+    if (ballNo > T.balls) return gameOver();
+    if (mult > 1) mult--;
+    PX.banner(pick(SAY.drain) + ' - BALL ' + ballNo);
+    newBall();
+  }
+}
+
+// ---------- draw ----------
+function line(x1, y1, x2, y2, col) {
+  ctx.fillStyle = col;
+  const n = Math.max(Math.abs(x2 - x1), Math.abs(y2 - y1)) | 0;
+  for (let i = 0; i <= n; i++) ctx.fillRect(Math.round(x1 + (x2 - x1) * i / n), Math.round(y1 + (y2 - y1) * i / n), 1, 1);
+}
+function circle(x, y, r, col) {
+  ctx.fillStyle = col;
+  for (let i = 0; i < 24; i++) { const a = i * Math.PI / 12; ctx.fillRect(Math.round(x + Math.cos(a) * r), Math.round(y + Math.sin(a) * r), 1, 1); }
+}
+function draw() {
+  if (!segs.length) buildTable();
+  const B = PX.H;
+  for (const s of segs) line(s.x1, s.y1, s.x2, s.y2, s.kind === 'sling' ? (s.flash > 0 ? '#ffffff' : '#ff4d4d') : '#3a3a3a');
+  // M-I-C lanes
+  for (const l of lanes) text(l.ch, l.x, 22, 1, l.lit ? '#ffd23f' : '#444');
+  // bumpers: mic heads
+  for (const bp of bumpers) {
+    circle(bp.x, bp.y, bp.r, bp.flash > 0 ? '#ffffff' : '#aaaaaa');
+    circle(bp.x, bp.y, bp.r - 2, bp.flash > 0 ? '#ffd23f' : '#555555');
+    ctx.fillStyle = '#777'; ctx.fillRect(bp.x - 1, bp.y - 1, 3, 3);
+  }
+  // brick wall targets
+  for (const w of wallT) {
+    if (w.down) { ctx.fillStyle = '#2a1608'; ctx.fillRect(w.x, w.y + w.h - 1, 3, 1); continue; }
+    ctx.fillStyle = w.flash > 0 ? '#fff' : '#a0622d'; ctx.fillRect(w.x, w.y, 3, w.h);
+    ctx.fillStyle = '#5a3010'; ctx.fillRect(w.x, w.y + 3, 3, 1); ctx.fillRect(w.x, w.y + 6, 3, 1);
+  }
+  text('WALL', 26, wallT[0].y - 8, 1, wallT.every(w => !w.down) ? '#5a3010' : '#a0622d');
+  // drink target
+  ctx.fillStyle = drinkT.flash > 0 ? '#fff' : '#3fd0ff'; ctx.fillRect(drinkT.x - 2, drinkT.y, 2, drinkT.h);
+  text('2', drinkT.x - 8, drinkT.y + 4, 1, drinkT.count % 2 ? '#3fd0ff' : '#1f5f7f');
+  // green room
+  circle(green.x, green.y, green.r, held > 0 && (t * 8 | 0) & 1 ? '#ffffff' : '#1fbf5f');
+  text('GREEN', green.x - 2, green.y + 9, 1, '#1f6f3f'); text('ROOM', green.x - 2, green.y + 16, 1, '#1f6f3f');
+  // flippers
+  for (const f of flippers) {
+    const tx = f.px + Math.cos(f.a) * f.len, ty = f.py + Math.sin(f.a) * f.len;
+    line(f.px, f.py, tx, ty, '#ffd23f'); line(f.px, f.py + 1, tx, ty + 1, '#a08000');
+    ctx.fillStyle = '#ffd23f'; ctx.fillRect(f.px - 1, f.py - 1, 3, 3);
+  }
+  // multiplier and plunger
+  if (mult > 1) textS('x' + mult, 84, B - 70, 2, '#ffd23f');
+  if (state === 'play' && inLane && ball && ball.vy === 0 && (t * 3 | 0) & 1) text('TAP', (LANE_X0 + LANE_X1) / 2 - 12, B - 30, 1, '#777');
+  if (saveT > 0) text('SAVE', 84, B - 22, 1, (t * 4 | 0) & 1 ? '#1fbf5f' : '#0f5f2f');
+  if (ball) { ctx.fillStyle = '#ffffff'; ctx.fillRect(Math.round(ball.x - 2), Math.round(ball.y - 2), 4, 4); }
+}
+
+// ---------- screens ----------
+function setState(s) {
+  state = s;
+  $('hud').classList.toggle('on', s === 'play' || s === 'pause');
+  if (s === 'play') { PX.show(null); PX.run(); } else { PX.halt(); PX.show(s); PX.redraw(); }
+}
+function showMenu() { PX.hs.render($('hsMenu'), HS, -1); setState('menu'); }
+function gameOver() {
+  const rank = PX.hs.record(HS, score, 0);
+  $('overMsg').textContent = pick(['Goodnight, you have been a wonderful crowd.', 'Tip your waitstaff on the way out.', 'Same time next week?']);
+  $('overScore').textContent = 'SCORE ' + score + (rank === 0 ? ' - NEW BEST!' : '');
+  PX.hs.render($('hsOver'), HS, rank);
+  setState('over');
+}
+
+PX.setup({
+  tick: dt => {
+    tick(dt);
+    PX.hud('hScore', score);
+    PX.hud('hBall', Math.min(ballNo, T.balls) + '/' + T.balls);
+    PX.hud('hSub', (mult > 1 ? 'x' + mult + ' ' : '') + 'MIC ' + lanes.map(l => l.lit ? l.ch : '.').join(''));
+  },
+  draw,
+  substeps: 12,                    // small physics steps so the ball never passes through a flipper
+  onResize: () => { buildTable(); if (ball && inLane) newBall(); },
+});
+
+// ---------- input: hold left/right half to flip, tap to launch ----------
+window.addEventListener('pointerdown', e => {
+  if (state !== 'play' || (e.target.closest && e.target.closest('button'))) return;
+  const side = PX.toCanvas(e).x < W / 2 ? -1 : 1;
+  touches.set(e.pointerId, side);
+  if (inLane) launch();
+});
+const lift = e => touches.delete(e.pointerId);
+window.addEventListener('pointerup', lift);
+window.addEventListener('pointercancel', lift);
+window.addEventListener('keydown', e => {
+  if (e.key === 'ArrowLeft' || e.key === 'z') keys.l = true;
+  else if (e.key === 'ArrowRight' || e.key === 'm') keys.r = true;
+  else if (e.key === ' ' || e.key === 'ArrowDown') { if (state === 'play') launch(); }
+  else if (e.key === 'p' || e.key === 'Escape') { if (state === 'play') setState('pause'); else if (state === 'pause') setState('play'); }
+});
+window.addEventListener('keyup', e => {
+  if (e.key === 'ArrowLeft' || e.key === 'z') keys.l = false;
+  if (e.key === 'ArrowRight' || e.key === 'm') keys.r = false;
+});
+PX.onHidden(() => { touches.clear(); keys.l = keys.r = false; if (state === 'play') setState('pause'); });
+
+$('pauseBtn').onclick = () => { if (state === 'play') setState('pause'); };
+$('btnPlay').onclick = start;
+$('btnRetry').onclick = start;
+$('btnResume').onclick = () => setState('play');
+$('btnQuit').onclick = () => { PX.hs.record(HS, score, 0); showMenu(); };
+
+PX.fit();
+buildTable();
+showMenu();
+window.GAME = {
+  get state() { return state; }, get ball() { return ball; }, get score() { return score; }, get ballNo() { return ballNo; },
+  get inLane() { return inLane; }, keys, launch, get flippers() { return flippers; },
+};
+})();
+</script>
+</body>
+</html>

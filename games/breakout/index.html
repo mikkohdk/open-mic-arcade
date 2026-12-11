@@ -68,7 +68,8 @@ const HS = 'oma.breakout.hs', UNLOCK = 'oma.breakout.unlocked';
 // ---------- tuning ----------
 const T = {
   hearts: 3,
-  ballSpeed: 115,       // px/s on level 1
+  ballSpeed: 100,       // px/s on level 1
+  stageH: 92,           // the stage under the mic stand: your finger goes here
   speedPerLevel: 6,
   speedPerHit: 1.5,     // the joke speeds up a little with every BOO broken
   maxSpeed: 210,
@@ -79,8 +80,9 @@ const T = {
 
 // ---------- field ----------
 const LEFT = 3, RIGHT = 177, TOP = 34;
-const COLS = 10, BW = 16, BH = 6, BX0 = 5, BY0 = 44;
-const padY = () => PX.H - 24;
+const COLS = 10, BW = 16, BH = 6, BX0 = 5, BY0 = TOP + 36;   // empty back row above the wall
+const padY = () => PX.H - T.stageH;
+const floorY = () => padY() + 30;
 
 const BRICK = {   // fill, edge
   1: ['#3a1010', '#ff4d4d'], 2: ['#3a2408', '#ff9f1c'], 3: ['#26103a', '#9b4dff'],
@@ -90,6 +92,9 @@ const HECK_FACE = sprite(['.fff.', 'fkfkf', 'fffff', 'f.r.f']);
 const TOMATO = sprite(['.n.', 'rrr', '.r.']);
 const DROPS = { W: '#3fd0ff', M: '#ffd23f', S: '#1fbf5f', L: '#ff4d4d' };
 const PIECE = sprite(['rrr', 'rrr']);
+const COM_A = sprite(['.hhh.', '.fff.', 'fsssf', '.sss.', '.sss.', '.l.l.', '.l..l']);
+const COM_B = sprite(['.hhh.', '.fff.', 'fsssf', '.sss.', '.sss.', '.l.l.', 'l..l.']);
+const HEAD = sprite(['.kk.', 'kkkk']);
 
 // ---------- state ----------
 let state = 'menu', level = 1, score = 0, hearts = T.hearts, t = 0;
@@ -104,7 +109,7 @@ const baseSpeed = () => Math.min(T.maxSpeed, T.ballSpeed + T.speedPerLevel * (le
 function buildLevel(lv) {
   bricks = [];
   const pat = (lv - 1) % 6, tough = Math.floor((lv - 1) / 6);
-  const rows = Math.min(8, 5 + Math.floor(lv / 3));
+  const rows = lv === 1 ? 4 : Math.min(8, 5 + Math.floor(lv / 3));
   for (let r = 0; r < rows; r++) for (let c = 0; c < COLS; c++) {
     let on = true;
     if (pat === 1) on = (r + c) % 2 === 0;
@@ -112,7 +117,7 @@ function buildLevel(lv) {
     if (pat === 3) on = Math.abs(c - 4.5) + Math.abs(r - (rows - 1) / 2) <= rows / 2 + 1;   // diamond
     if (pat === 5) on = Math.random() < 0.75;
     if (!on) continue;
-    let type = clamp(1 + Math.floor((rows - 1 - r) / 3) + tough, 1, 3);
+    let type = lv === 1 ? 1 : clamp(1 + Math.floor((rows - 1 - r) / 3) + tough, 1, 3);   // level 1: one hit each
     if (pat === 4 && r % 3 === 1 && c % 3 !== 0) type = 'steel';           // stripes with steel
     if (lv >= 4 && pat !== 4 && Math.random() < 0.05) type = 'steel';
     const hp = type === 'steel' ? Infinity : type;
@@ -203,7 +208,7 @@ function tick(dt) {
       hitBrick(br, b);
       break;
     }
-    if (b.y > PX.H + 4) b.dead = true;
+    if (b.y > py + 14) { b.dead = true; burst(b.x, floorY(), '#9b4dff', 4); }   // fell onto the stage
   }
   balls = balls.filter(b => !b.dead);
   bricks = bricks.filter(b => !b.dead);
@@ -231,7 +236,7 @@ function tick(dt) {
       tm.dead = true; smallT = 4; wideT = 0;
       pop('SPLAT', tm.x, py - 10, '#ff4d4d'); burst(tm.x, py, '#ff4d4d', 8); kick(3, 60);
     }
-    if (tm.y > PX.H) tm.dead = true;
+    if (tm.y > floorY()) { tm.dead = true; burst(tm.x, floorY(), '#ff4d4d', 3); }
   }
   tomatoes = tomatoes.filter(tm => !tm.dead);
 
@@ -252,19 +257,35 @@ function tick(dt) {
         pop('MULTI', d.x, py - 10, DROPS.M);
       }
     }
-    if (d.y > PX.H) d.dead = true;
+    if (d.y > floorY()) d.dead = true;
   }
   drops = drops.filter(d => !d.dead);
 }
 
 // ---------- draw ----------
+// the stage: mic stand pole, a comedian running with it, the floor, and the audience below (your finger area)
+let lastPadX = 90, runT = 0;
+function drawStage(py, H) {
+  const fy = floorY(), x = Math.round(padX);
+  ctx.fillStyle = '#444'; ctx.fillRect(x, py + 3, 1, fy - py - 3);              // mic stand pole
+  const moving = Math.abs(padX - lastPadX) > 0.3; lastPadX = padX;
+  if (moving) runT += 1;
+  const spr = moving && (runT >> 1) & 1 ? COM_B : COM_A;
+  ctx.drawImage(spr, x + 2, fy - 14, 10, 14);                                     // comedian, 2x size
+  ctx.fillStyle = '#2a0f3a'; ctx.fillRect(0, fy, W, 5);
+  ctx.fillStyle = '#9b4dff'; ctx.fillRect(0, fy, W, 1);
+  text('STAGE', W / 2, fy + 8, 1, '#3a1f4a');
+  for (let i = 0; i < 15; i++) ctx.drawImage(HEAD, 4 + i * 12 + (i % 2) * 3, H - 8 - (i % 3));  // audience
+  if (state === 'play' && t < 4) text('DRAG HERE', W / 2, fy + 22, 1, '#555');
+}
 function draw() {
   const H = PX.H, py = padY();
   ctx.fillStyle = '#1e1e1e';
-  ctx.fillRect(LEFT - 1, TOP, 1, H - TOP); ctx.fillRect(RIGHT, TOP, 1, H - TOP); ctx.fillRect(LEFT - 1, TOP - 1, RIGHT - LEFT + 2, 1);
+  ctx.fillRect(LEFT - 1, TOP, 1, floorY() - TOP); ctx.fillRect(RIGHT, TOP, 1, floorY() - TOP);
+  drawStage(py, H); ctx.fillRect(LEFT - 1, TOP - 1, RIGHT - LEFT + 2, 1);
   if (state === 'menu') {
     for (let c = 0; c < COLS; c++) { ctx.fillStyle = BRICK[1 + (c % 3)][1]; ctx.fillRect(BX0 + c * 17, BY0, BW, 1); }
-    ctx.fillStyle = '#aaa'; ctx.fillRect(76, H - 24, 28, 3); return;
+    ctx.fillStyle = '#aaa'; ctx.fillRect(76, py, 28, 3); return;
   }
   for (const br of bricks) {
     const [fill, edge] = BRICK[br.type];
@@ -286,7 +307,6 @@ function draw() {
   const w = padW(), x0 = Math.round(padX - w / 2);
   ctx.fillStyle = smallT > 0 ? '#ff4d4d' : '#aaa'; ctx.fillRect(x0, py, w, 3);
   ctx.fillStyle = '#ffd23f'; ctx.fillRect(Math.round(padX) - 1, py, 3, 1);
-  ctx.fillStyle = '#555'; ctx.fillRect(Math.round(padX), py + 3, 1, 6);
   for (const b of balls) { ctx.fillStyle = '#ffd23f'; ctx.fillRect(Math.round(b.x - 1), Math.round(b.y - 1), 3, 3); }
   if (balls.length === 1 && balls[0].stuck && (t * 3 | 0) & 1) text('TAP', padX, py - 14, 1, '#777');
 }
