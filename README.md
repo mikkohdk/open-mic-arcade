@@ -4,7 +4,7 @@ Four pixel-art games set in the world of open-mic comedy. One web app that insta
 
 | Game | How to play |
 |---|---|
-| **Signup Sheet Rush** | Tap where your crowd of comedians should go. Pick the good gates, shoot the dashed ones, beat the boss. |
+| **Signup Sheet Rush** | Tap where your crowd of comedians should go. Pick the good gates, shoot the dashed ones, beat the boss (he gets furious at half health and calls bodyguards). Joke power-ups: Puns, Roasts, Knock-knock, Big Blast, Mines, Knives, Spotlight, Callback. |
 | **Last Train Home** | Tap the left or right side (or swipe) to change lanes. Dodge prams, dogs, bikers and bins; grab flyers, coffee and hearts. |
 | **Heckler Hold-Out** | Pick a comedian in the bottom bar, then tap a square to place them. Hosts earn laughs, Punsters and Roasters fire, Doormen block. |
 | **Stage Breakout** | Drag to move the mic stand, tap to launch. Break the BOO wall, catch power-ups (W wide, M multi, S slow, L life), dodge tomatoes. |

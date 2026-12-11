@@ -122,7 +122,8 @@ const T = {
   maxN: 999,
   hecklerHp: 2.5,     // hit points of one heckler on level 1 (one joke hits one heckler only)
   hpGrowth: 1.3,      // heckler/crate toughness multiplier per level
-  bossHp: 400,        // boss hit points on level 1
+  bossHp: 700,        // boss hit points on level 1
+  pushPower: 190,     // how hard a crate shoves the crowd sideways
   bossGrowth: 1.45,   // boss HP multiplier per level
   weaponTime: 15,     // seconds a joke-type power-up lasts
   cannonTime: 10,
@@ -135,7 +136,18 @@ const WEAP = {
   pun:    { rate: 1.8, dmg: 0.62, pierce: 1, spread: false, col: '#3fd0ff', name: 'PUNS' },
   roast:  { rate: 0.5, dmg: 2.6,  pierce: 3, spread: false, col: '#ff9f1c', name: 'ROASTS' },
   knock:  { rate: 1,   dmg: 0.45, pierce: 1, spread: true,  col: '#3c3',    name: 'KNOCK-KNOCK' },
+  // big slow joke that explodes and hits everything around it
+  blast:  { rate: 0.22, dmg: 5,   pierce: 1, kind: 'blast', speed: 0.65, col: '#ffffff', name: 'BIG BLAST' },
+  // whoopee-cushion mines lobbed ahead; they blow up when hecklers step on them (jokes keep firing, slower)
+  mines:  { rate: 0.6, dmg: 1,    pierce: 1, mines: true,   col: '#ffd23f', name: 'MINES' },
+  // fan of five fast knives, each goes through two hecklers
+  knives: { rate: 0.6, dmg: 0.42, pierce: 2, fan: 5, kind: 'knife', speed: 1.6, col: '#dddddd', name: 'KNIVES' },
+  // continuous beam straight up from the crowd
+  spotlight: { beam: true, dmg: 1.5, col: '#ffd23f', name: 'SPOTLIGHT' },
+  // boomerang joke: flies up, comes back, hits on both ways
+  callback: { rate: 0.5, dmg: 1.5, pierce: 99, kind: 'cb', col: '#f2c08a', name: 'CALLBACK' },
 };
+const GUNS = ['pun', 'roast', 'knock', 'blast', 'mines', 'knives', 'spotlight', 'callback'];
 
 // ---------- canvas & sizing (low-res: 180 px wide, scaled up) ----------
 const W = 180, ROAD_L = 10, ROAD_R = 170, MID = 90;
@@ -207,7 +219,25 @@ const ICONS = {
   cannon: sprite(['..mm...', '..mm...', '...m...', '...m...', '..mmm..', '.m.m.m.']),
   bomb:   sprite(['....h..', '...h...', '..rrr..', '.rrrrr.', '.rrrrr.', '..rrr..']),
 };
-const PICK_COL = { pun: '#3fd0ff', roast: '#ff9f1c', knock: '#3c3', cannon: '#aaa', bomb: '#ff4d4d' };
+Object.assign(ICONS, {
+  blast:     sprite(['..ooo..', '.ohhho.', 'ohhwhho', 'ohhhhho', '.ohhho.', '..ooo..']),
+  mines:     sprite(['...m...', '..ppp..', '.ppppp.', 'ppppppp', 'ppppppp', '.ppppp.']),
+  knives:    sprite(['......w', '.....w.', '....w..', '...w...', '.bb....', 'bb.....']),
+  spotlight: sprite(['..mmm..', '.mhhhm.', '..hhh..', '.h.h.h.', 'h..h..h', '...h...']),
+  callback:  sprite(['.ooooo.', 'oo...oo', 'oo.....', 'oo.....', 'oo...oo', '.ooooo.']),
+});
+const PICK_COL = { pun: '#3fd0ff', roast: '#ff9f1c', knock: '#3c3', cannon: '#aaa', bomb: '#ff4d4d',
+  blast: '#ffffff', mines: '#9b4dff', knives: '#5a6cff', spotlight: '#ffd23f', callback: '#f2c08a' };
+const MINE = sprite(['.ppp.', 'ppppp', '.ppp.']), MINE_LIT = sprite(['.rrr.', 'rrrrr', '.rrr.']);
+const PLANK = sprite(['bbbbbb', 'b....b']);
+const BOSS_FALL_LINES = {
+  'THE BOUNCER': 'The bouncer laughed so hard he let everyone in.',
+  'THE CLUB OWNER': 'The club owner fainted. Drinks are on the house!',
+  'THE SOUND GUY': 'The sound guy dropped the mic. And then himself.',
+  'THE BAR MANAGER': 'The bar manager is crying into the tip jar.',
+  'THE HEADLINER': 'The headliner quit comedy. You are the headliner now.',
+  'THE OPEN MIC HOST': 'The host wrote your name on the sheet. In pen.',
+};
 const MICSTAND = sprite(['.mm.', '.mm.', '..m.', '..m.', '..m.', '.mmm', 'm.m.m'.slice(0, 4)]);
 const BOSS_NAMES = ['THE BOUNCER', 'THE CLUB OWNER', 'THE SOUND GUY', 'THE BAR MANAGER', 'THE HEADLINER', 'THE OPEN MIC HOST'];
 
@@ -224,6 +254,11 @@ const FONT = {
   'M':['101','111','111','101','101'], 'O':['010','101','101','101','010'], 'R':['110','101','110','101','101'],
   'S':['011','100','010','001','110'], 'P':['110','101','110','100','100'], 'T':['111','010','010','010','010'], 'W':['101','101','101','111','101'], 'Y':['101','101','010','010','010'],
   '!':['010','010','010','000','010'],
+  'C':['011','100','100','100','011'], 'D':['110','101','101','101','110'], 'E':['111','100','110','100','111'],
+  'G':['011','100','101','101','011'], 'I':['111','010','010','010','111'], 'J':['001','001','001','101','010'],
+  'N':['110','101','101','101','101'], 'Q':['010','101','101','110','011'], 'U':['101','101','101','101','111'],
+  'V':['101','101','101','101','010'], 'X':['101','101','010','101','101'], 'Z':['111','001','010','100','111'],
+  '?':['111','001','010','000','010'], '.':['000','000','000','000','010'], ' ':['000','000','000','000','000'],
 };
 function drawText(str, cx, y, sc, col) {
   str = String(str);
@@ -260,7 +295,8 @@ let highs = load('omssr.hs', []);
 // ---------- game state ----------
 let level = 1, score = 0, hearts = T.hearts, N = 5, sx = MID, tx = MID, dist = 0, roadOff = 0, t = 0;
 let pulse = 0, fireAcc = 0, flash = 0, bombT = 0, weapon = 'normal', weaponT = 0, lastCause = '';
-let shake = 0, lean = 0;
+let shake = 0, lean = 0, pushV = 0, pushY = 0, mineT = 0, beamTop = -1, bossLine = '';
+let mines = [], rings = [];
 let events = [], evi = 0, gates = [], mobs = [], bullets = [], tomatoes = [], parts = [], pops = [], fallers = [];
 let things = [], cannons = [], helpers = [], boss = null, crossing = null;
 let keyDir = 0, pointerDown = false;
@@ -375,7 +411,7 @@ function spawnMob(x, y, c, s, home) {
 
 function spawnExtra(s) {
   const lv = level;
-  const opts = [['flyer', 3], ['pick', s >= 1 ? 2 : 0], ['barrier', lv >= 2 ? 3 : (s >= 3 ? 1 : 0)],
+  const opts = [['flyer', 3], ['pick', s >= 1 ? 3.2 : 1.5], ['barrier', lv >= 2 ? 3 : (s >= 3 ? 1 : 0)],
                 ['dad', lv >= 2 ? 1.2 : 0], ['dog', lv >= 3 ? 1.2 : 0], ['biker', lv >= 3 ? 0.8 : 0], ['none', 1.5]];
   let r = Math.random() * opts.reduce((a, o) => a + o[1], 0), k = 'none';
   for (const [name, w] of opts) { if (r < w) { k = name; break; } r -= w; }
@@ -385,7 +421,7 @@ function spawnExtra(s) {
       things.push({ type: 'flyer', x: clamp(x0 + rnd(-25, 25), ROAD_L + 4, ROAD_R - 4), y: -10 - i * 12, ph: rnd(0, 6) });
   } else if (k === 'pick') {
     const r2 = Math.random();
-    const kind = lv >= 3 && r2 < 0.15 ? 'bomb' : lv >= 2 && r2 < 0.4 ? 'cannon' : pick(['pun', 'roast', 'knock']);
+    const kind = lv >= 3 && r2 < 0.12 ? 'bomb' : lv >= 2 && r2 < 0.27 ? 'cannon' : pick(GUNS);
     things.push({ type: 'pick', kind, x: rnd(25, 155), y: -10 });
   } else if (k === 'barrier') {
     const w = ri(50, 80), side = ri(0, 2);
@@ -414,7 +450,8 @@ function spawn(ev) {
   } else if (ev.type === 'boss') {
     const hp = Math.round(T.bossHp * Math.pow(T.bossGrowth, level - 1));
     boss = { x: MID, y: -32, hp, max: hp, adv: 4 + level * 0.3,
-             rate: Math.max(0.55, 1.6 - 0.08 * level), throwT: 1.2, hit: 0 };
+             rate: Math.max(0.55, 1.6 - 0.08 * level), throwT: 1.2, hit: 0,
+             angry: false, summonT: 7, tauntT: 4, dying: 0 };
     banner('BOSS: ' + bossName());
   }
 }
@@ -452,10 +489,10 @@ function shootGate(g, dmg) {
 }
 
 // a joke hits one heckler; extra damage is wasted, so a crowd takes several hits per heckler
-function hitMob(m, dmg) {
+function hitMob(m, dmg, noKb) {
   m.cur -= dmg;
   m.flash = 0.1;
-  m.y -= 0.6;                                             // knockback
+  if (!noKb) m.y -= 0.6;                                  // knockback
   if (m.cur <= 0) {
     m.c--; m.cur = m.hu; score += 10;
     const o = OFF[Math.min(m.c, 59)];
@@ -477,14 +514,46 @@ function detonate() {
   for (const m of mobs) { score += m.c * 10; burst(m.x, m.y, '#ff4d4d', 5); }
   mobs = []; tomatoes = [];
   things = things.filter(th => {
-    if (th.type === 'barrier') { score += 20; burst((th.x0 + th.x1) / 2, th.y + 5, '#a0622d', 6); return false; }
+    if (th.type === 'barrier') { breakCrate(th); return false; }
     if (th.type === 'dog') return false; // the dog runs off home
     return true;
   });
-  if (boss) { boss.hp -= boss.max * 0.25; boss.hit = 0.2; boss.kb = 4; pop('OOF', boss.x, boss.y - 4, '#ffffff'); }
+  if (boss && !boss.dying) { boss.hp -= boss.max * 0.25; boss.hit = 0.2; boss.kb = 4; pop('OOF', boss.x, boss.y - 4, '#ffffff'); }
   flash = 0.15;
   pop('BAM!', MID, H / 2 - 30, '#ffd23f');
   kick(6, 200);
+}
+
+// splash damage: every heckler group, crate and the boss inside the radius takes the full damage
+function explode(x, y, R, dmg, word) {
+  for (const m of mobs) {
+    if (m.c <= 0 || Math.hypot(m.x - x, m.y - y) > R + rad(m.c)) continue;
+    let d = dmg;
+    while (d > 0 && m.c > 0) { const take = Math.min(d, m.cur); d -= take; hitMob(m, take, true); }
+    m.y -= 4;                                             // blown back
+  }
+  for (const th of things) {
+    if (th.type !== 'barrier' || th.dead) continue;
+    if (x > th.x0 - R && x < th.x1 + R && y > th.y - R && y < th.y + 10 + R) {
+      th.hp -= dmg; th.flash = 0.1;
+      if (th.hp <= 0) breakCrate(th);
+    }
+  }
+  if (boss && !boss.dying && Math.abs(boss.x - x) < 15 + R && y > boss.y - R && y < boss.y + 30 + R) {
+    boss.hp -= dmg; boss.hit = 0.12; boss.kb = 3;
+  }
+  rings.push({ x, y, r: 2, max: R, life: 0.35 });
+  burst(x, y, '#ff9f1c', 10); burst(x, y, '#ffffff', 6);
+  if (word) pop(word, x, y - 10, '#ffffff');
+  kick(3, 50);
+}
+
+function breakCrate(th) {
+  th.dead = true; score += 20;
+  const cx = (th.x0 + th.x1) / 2;
+  burst(cx, th.y + 5, '#a0622d', 14);
+  for (let i = 0; i < 4; i++) fall(PLANK, th.x0 + (i + 0.5) * (th.x1 - th.x0) / 4, th.y + 5, rnd(-40, 40), -rnd(30, 60));
+  pop('BAM!', cx, th.y - 4, '#a0622d'); kick(2, 30);
 }
 
 function bulletHit(b) {
@@ -492,10 +561,7 @@ function bulletHit(b) {
     if (th.type === 'barrier' && !th.dead && th !== b.last &&
         b.x >= th.x0 && b.x <= th.x1 && b.y >= th.y && b.y <= th.y + 10) {
       th.hp -= b.dmg; th.flash = 0.08; th.y -= 0.3;
-      if (th.hp <= 0) {
-        th.dead = true; score += 20; burst((th.x0 + th.x1) / 2, th.y + 5, '#a0622d', 14);
-        pop('BAM!', (th.x0 + th.x1) / 2, th.y - 4, '#a0622d'); kick(2, 30);
-      }
+      if (th.hp <= 0) breakCrate(th);
       return th;
     }
   }
@@ -509,7 +575,7 @@ function bulletHit(b) {
     const r = rad(m.c);
     if (Math.abs(b.x - m.x) < r && Math.abs(b.y - m.y) < r) { hitMob(m, b.dmg); return m; }
   }
-  if (boss && boss !== b.last && b.x > boss.x - 15 && b.x < boss.x + 15 && b.y > boss.y && b.y < boss.y + 30) {
+  if (boss && !boss.dying && boss !== b.last && b.x > boss.x - 15 && b.x < boss.x + 15 && b.y > boss.y && b.y < boss.y + 30) {
     boss.hp -= b.dmg; boss.hit = 0.08; boss.kb = Math.min(3, (boss.kb || 0) + 0.5);
     if (Math.random() < 0.04) pop(pick(['OOF', 'OW!', 'BOO']), boss.x + rnd(-10, 10), boss.y - 4, '#ffffff');
     return boss;
@@ -534,6 +600,14 @@ function update(dt) {
     const d = tx - sx, step = T.squadSpeed * dt;
     sx = Math.abs(d) <= step ? tx : sx + Math.sign(d) * step;
   }
+  // shoves (crates, dogs): slide the crowd sideways, the target slides with it so you must steer back
+  if (Math.abs(pushV) > 1) {
+    const before = sx;
+    sx = clamp(sx + pushV * dt, ROAD_L + 4, ROAD_R - 4);
+    tx += sx - before;
+    pushV *= Math.exp(-6 * dt);
+  } else pushV = 0;
+  pushY = Math.max(0, pushY - 40 * dt);
   // crowd leans into the turn and snaps upright when it stops
   const want = dt > 0 ? clamp((sx - ox) / dt / T.squadSpeed, -1, 1) : 0;
   lean += (want - lean) * Math.min(1, dt * 12);
@@ -613,14 +687,18 @@ function update(dt) {
       case 'barrier':
         th.y += sp * dt; th.flash = Math.max(0, (th.flash || 0) - dt);
         if (th.y + 10 >= sy - rS * 0.5 && th.y <= sy + rS * 0.5 && sx + rS * 0.6 > th.x0 && sx - rS * 0.6 < th.x1) {
-          hurt(Math.ceil(th.hp / unit()), 'barrier'); th.dead = true; burst(sx, sy - rS, '#a0622d', 10);
-          pop('BAM!', sx, sy - rS - 28, '#a0622d'); kick(4, 80);
+          hurt(Math.ceil(th.hp / unit()), 'barrier');
+          // the crate shoves the crowd back and off to the side, then splinters
+          const away = sx < (th.x0 + th.x1) / 2 ? -1 : 1;
+          pushV = away * T.pushPower; pushY = 12;
+          breakCrate(th);
+          pop(pick(['OOF!', 'WHAM', 'CRUNCH']), sx, sy - rS - 28, '#a0622d'); kick(5, 100);
         }
         break;
       case 'dad':
         th.y += sp * dt; th.x += th.dir * 14 * dt;
         if (!th.hit && Math.abs(th.x + th.dir * 4 - sx) < rS + 7 && Math.abs(th.y + 4 - sy) < rS * 0.75 + 5) {
-          th.hit = true; hurt(3 + Math.floor(level / 2), 'dad'); score = Math.max(0, score - 50); pop('SORRY', th.x, th.y - 8, '#ffffff');
+          th.hit = true; hurt(3 + Math.floor(level / 2), 'dad'); pushV = (sx < th.x ? -1 : 1) * 90; pushY = 6; score = Math.max(0, score - 50); pop('SORRY', th.x, th.y - 8, '#ffffff');
         }
         break;
       case 'dog':
@@ -628,7 +706,7 @@ function update(dt) {
         if (th.x < ROAD_L + 4) { th.x = ROAD_L + 4; th.vx = Math.abs(th.vx); }
         if (th.x > ROAD_R - 4) { th.x = ROAD_R - 4; th.vx = -Math.abs(th.vx); }
         th.cd = Math.max(0, th.cd - dt);
-        if (th.cd <= 0 && near(th.x, th.y, rS + 3)) { th.cd = 1.5; hurt(2 + Math.floor(level / 2), 'dog'); burst(sx, sy, '#3fd0ff', 6); pop('WOOF', th.x, th.y - 8, '#a0622d'); }
+        if (th.cd <= 0 && near(th.x, th.y, rS + 3)) { th.cd = 1.5; hurt(2 + Math.floor(level / 2), 'dog'); burst(sx, sy, '#3fd0ff', 6); pop('WOOF', th.x, th.y - 8, '#a0622d'); pushV = Math.sign(th.vx || 1) * 110; }
         break;
       case 'biker':
         th.y += sp * dt;
@@ -666,13 +744,42 @@ function update(dt) {
   // jokes: crowd, cannons, biker helpers
   const w = WEAP[weapon];
   const r0 = Math.min(14, 3 + N * 0.4), dmg = N * T.dpsPer / r0 * w.dmg;
-  fireAcc += r0 * w.rate * dt;
-  while (fireAcc >= 1) {
-    fireAcc -= 1;
-    if (bullets.length >= 120) continue;
-    const o = OFF[ri(0, Math.min(N, 60) - 1)], x = sx + o.x, y = sy + o.y - 4;
-    if (w.spread) for (const vx of [-45, 0, 45]) bullets.push(mkBullet(x, y, vx, dmg, 1, false, w.col));
-    else bullets.push(mkBullet(x, y, 0, dmg, w.pierce, weapon === 'roast', w.col));
+  beamTop = -1;
+  if (w.beam) {
+    // spotlight: burns the first thing straight above the crowd
+    const bdmg = N * T.dpsPer * w.dmg * dt;
+    let best = null, by = -10;
+    for (const m of mobs) if (m.c > 0 && Math.abs(m.x - sx) < rad(m.c) && m.y < sy && m.y > by) { best = m; by = m.y; }
+    for (const th of things) if (th.type === 'barrier' && !th.dead && sx > th.x0 && sx < th.x1 && th.y + 10 < sy && th.y + 10 > by) { best = th; by = th.y + 10; }
+    if (boss && !boss.dying && Math.abs(boss.x - sx) < 15 && boss.y + 30 > by && boss.y < sy) { best = boss; by = boss.y + 28; }
+    beamTop = Math.max(0, by);
+    if (best && best === boss) { boss.hp -= bdmg; boss.hit = 0.05; }
+    else if (best && best.type === 'barrier') { best.hp -= bdmg; best.flash = 0.05; if (best.hp <= 0) breakCrate(best); }
+    else if (best) hitMob(best, bdmg, true);
+  } else {
+    fireAcc += r0 * w.rate * dt;
+    while (fireAcc >= 1) {
+      fireAcc -= 1;
+      if (bullets.length >= 120) continue;
+      const o = OFF[ri(0, Math.min(N, 60) - 1)], x = sx + o.x, y = sy + o.y - 4;
+      if (w.spread) for (const vx of [-45, 0, 45]) bullets.push(mkBullet(x, y, vx, dmg, 1, false, w.col));
+      else if (w.fan) for (let i = 0; i < w.fan; i++) {
+        const b = mkBullet(x, y, (i - (w.fan - 1) / 2) * 30, dmg, w.pierce, false, w.col); b.kind = w.kind; b.speed = w.speed;
+        bullets.push(b);
+      } else {
+        const b = mkBullet(x, y, 0, dmg, w.pierce, weapon === 'roast' || w.kind === 'blast', w.col);
+        b.kind = w.kind; b.speed = w.speed; b.age = 0;
+        bullets.push(b);
+      }
+    }
+  }
+  if (w.mines) {
+    mineT -= dt;
+    if (mineT <= 0) {
+      mineT = 0.8;
+      mines.push({ x: clamp(sx + rnd(-30, 30), ROAD_L + 4, ROAD_R - 4), y: sy - rnd(70, 140), dmg: N * T.dpsPer * 2.5, lit: 0 });
+      if (mines.length > 12) mines.shift();
+    }
   }
   for (const c of cannons) {
     c.t -= dt; c.fireT -= dt;
@@ -687,27 +794,90 @@ function update(dt) {
   helpers = helpers.filter(h => h.t > 0);
 
   for (const b of bullets) {
-    b.y -= T.bulletSpeed * dt; b.x += b.vx * dt;
+    if (b.kind === 'cb') {                       // callback: up for 0.6 s, then back down to the crowd
+      b.age += dt;
+      const back = b.age > 0.6;
+      if (back && !b.turned) { b.turned = true; b.last = null; }
+      b.y += (back ? 170 : -170) * dt;
+      b.x += (sx - b.x) * (back ? 3 * dt : 0);
+      if (back && b.y > sy) { b.dead = true; continue; }
+    } else {
+      b.y -= T.bulletSpeed * (b.speed || 1) * dt; b.x += b.vx * dt;
+    }
     if (b.y < -4 || b.x < 0 || b.x > W) { b.dead = true; continue; }
     const hit = bulletHit(b);
-    if (hit) { b.pierce--; b.last = hit; if (b.pierce <= 0) b.dead = true; }
+    if (hit) {
+      if (b.kind === 'blast') { b.dead = true; explode(b.x, b.y, 22, b.dmg, pick(['KABOOM', 'BOOM!', 'BLAM'])); continue; }
+      b.pierce--; b.last = hit; if (b.pierce <= 0) b.dead = true;
+    }
   }
   bullets = bullets.filter(b => !b.dead);
+
+  // mines sit on the road and go off when something walks into them
+  for (const mn of mines) {
+    mn.y += sp * dt; mn.lit = Math.max(0, mn.lit - dt);
+    const trig = mobs.some(m => m.c > 0 && Math.hypot(m.x - mn.x, m.y - mn.y) < rad(m.c) + 3) ||
+      things.some(th => th.type === 'barrier' && !th.dead && mn.x > th.x0 - 3 && mn.x < th.x1 + 3 && mn.y > th.y - 3 && mn.y < th.y + 13) ||
+      (boss && !boss.dying && Math.abs(boss.x - mn.x) < 17 && mn.y > boss.y && mn.y < boss.y + 32);
+    if (trig) { mn.dead = true; explode(mn.x, mn.y, 18, mn.dmg, pick(['PFFFT', 'POOT', 'BRAAP'])); }
+    if (mn.y > sy - 6) mn.dead = true;            // fizzles out before it reaches the crowd
+  }
+  mines = mines.filter(mn => !mn.dead);
+  for (const r of rings) { r.r += (r.max / 0.35) * dt; r.life -= dt; }
+  rings = rings.filter(r => r.life > 0);
   mobs = mobs.filter(m => m.c > 0);
   things = things.filter(th => !th.dead);
 
   // boss
-  if (boss) {
-    boss.y += (boss.y < 36 ? 40 : boss.adv) * dt;
-    boss.x = MID + Math.sin(t * 0.8) * 40;
+  if (boss && boss.dying > 0) {
+    // death show: shakes, flashes, tips over, explodes, then the level is cleared
+    boss.dying -= dt;
+    boss.hit = (t * 10 | 0) & 1 ? 0.1 : 0;
+    if (Math.random() < dt * 8) burst(boss.x + rnd(-14, 14), boss.y + rnd(0, 28), pick(['#ff9f1c', '#ffd23f', '#ffffff']), 6);
+    if (Math.random() < dt * 2.5) pop(pick(['NOOO', 'OK OK', 'I GIVE UP', 'HAHA STOP', 'MY BACK']), boss.x + rnd(-20, 20), boss.y - 6, '#ffffff');
+    shake = Math.max(shake, 1.5);
+    if (boss.dying <= 0) {
+      for (let i = 0; i < 3; i++) burst(boss.x, boss.y + 15, pick(['#9b4dff', '#ffd23f', '#ff4d4d']), 20);
+      kick(7, 250);
+      return levelClear();
+    }
+  } else if (boss) {
+    boss.y += (boss.y < 36 ? 40 : boss.adv * (boss.angry ? 1.4 : 1)) * dt;
+    boss.x = MID + Math.sin(t * (boss.angry ? 1.4 : 0.8)) * 40;
     boss.hit = Math.max(0, boss.hit - dt);
     boss.throwT -= dt;
     if (boss.throwT <= 0 && boss.y >= 36) {
-      boss.throwT = boss.rate;
+      boss.throwT = boss.rate * (boss.angry ? 0.75 : 1);
       const ox = boss.x, oy = boss.y + 18, a = Math.atan2(sy - oy, sx - ox);
-      tomatoes.push({ x: ox, y: oy, vx: Math.cos(a) * 95, vy: Math.sin(a) * 95, dead: false });
+      for (const da of boss.angry ? [-0.25, 0, 0.25] : [0])      // angry: three tomatoes at once
+        tomatoes.push({ x: ox, y: oy, vx: Math.cos(a + da) * 95, vy: Math.sin(a + da) * 95, dead: false });
     }
-    if (boss.hp <= 0) return levelClear();
+    // bodyguards: a small heckler gang jumps out every few seconds
+    boss.summonT -= dt;
+    if (boss.summonT <= 0 && boss.y >= 36) {
+      boss.summonT = boss.angry ? 7 : 10;
+      spawnMob(clamp(boss.x + rnd(-20, 20), 30, 150), boss.y + 34, Math.round(2 + level), 2, 20);
+      pop('GET HIM!', boss.x, boss.y - 6, '#ff4d4d');
+    }
+    boss.tauntT -= dt;
+    if (boss.tauntT <= 0) {
+      boss.tauntT = rnd(3, 6);
+      pop(pick(['NOT ON LIST', 'BORING', 'NEXT!', 'IS THIS IT?', 'BOOO']), boss.x, boss.y - 6, '#ff8080');
+    }
+    if (!boss.angry && boss.hp < boss.max / 2) {
+      boss.angry = true;
+      banner(bossName() + ' IS FURIOUS!');
+      pop('NOW I AM MAD', boss.x, boss.y - 6, '#ff4d4d'); kick(3, 80);
+    }
+    if (boss.hp <= 0) {
+      boss.hp = 0; boss.dying = 2.4;
+      bossLine = BOSS_FALL_LINES[bossName()] || 'The boss gave up.';
+      banner(bossName() + ' IS DOWN!');
+      // the bodyguards and tomatoes run off too
+      for (const m of mobs) for (let i = 0; i < Math.min(m.c, 5); i++) fall(HEK_A, m.x + rnd(-8, 8), m.y, rnd(-50, 50), -rnd(30, 60));
+      mobs = []; tomatoes = [];
+      return;
+    }
     if (boss.y + 30 >= sy - rS) {
       const n = bossName().toLowerCase();
       return loseHeart(n.charAt(0).toUpperCase() + n.slice(1) + ' says the list is closed.');
@@ -846,14 +1016,34 @@ function drawScene() {
     ctx.fillStyle = '#3a1010'; ctx.fillRect(Math.round(m.x - 5), ly + 6, 10, 1);
     ctx.fillStyle = '#ff4d4d'; ctx.fillRect(Math.round(m.x - 5), ly + 6, Math.max(1, Math.round(10 * m.cur / m.hu)), 1);
   }
+  for (const mn of mines) ctx.drawImage((t * 4 | 0) & 1 ? MINE_LIT : MINE, Math.round(mn.x - 2), Math.round(mn.y - 1));
   if (boss) {
-    ctx.drawImage(boss.hit > 0 ? BOSS_W : BOSS, Math.round(boss.x - 15), Math.round(boss.y - (boss.kb || 0)), 30, 30);
+    const spr = boss.hit > 0 ? BOSS_W : BOSS;
+    if (boss.dying > 0) {
+      // tips over in 45-degree steps and sinks
+      const k = Math.min(1, (2.4 - boss.dying) / 1.4), ang = Math.round(k * 2) * (Math.PI / 4) * (boss.x < MID ? -1 : 1);
+      ctx.save();
+      ctx.globalAlpha = Math.min(1, boss.dying / 0.6 + 0.2);
+      ctx.translate(Math.round(boss.x), Math.round(boss.y + 15 + k * 8));
+      ctx.rotate(ang);
+      ctx.drawImage(spr, -15, -15, 30, 30);
+      ctx.restore();
+    } else {
+      ctx.drawImage(spr, Math.round(boss.x - 15), Math.round(boss.y - (boss.kb || 0)), 30, 30);
+      if (boss.angry && (t * 4 | 0) & 1) { ctx.fillStyle = '#ff4d4d'; ctx.fillRect(Math.round(boss.x) - 9, Math.round(boss.y) - 3, 3, 1); ctx.fillRect(Math.round(boss.x) + 6, Math.round(boss.y) - 3, 3, 1); }
+    }
     ctx.fillStyle = '#333'; ctx.fillRect(ROAD_L, H - 9, ROAD_R - ROAD_L, 4);
-    ctx.fillStyle = '#ff4d4d';
+    ctx.fillStyle = boss.angry ? '#ff9f1c' : '#ff4d4d';
     ctx.fillRect(ROAD_L, H - 9, Math.max(0, Math.round((ROAD_R - ROAD_L) * boss.hp / boss.max)), 4);
   }
   for (const c of cannons) ctx.drawImage(MICSTAND, Math.round(c.x - 2), Math.round(c.y - 6));
-  if (N > 0) drawCrowd(sx, sy, N, COM_A, COM_B, lean);
+  if (beamTop >= 0) {                             // spotlight beam
+    ctx.globalAlpha = 0.35 + ((t * 10 | 0) & 1) * 0.15;
+    ctx.fillStyle = '#ffd23f'; ctx.fillRect(Math.round(sx) - 2, Math.round(beamTop), 5, Math.round(sy - beamTop - 6));
+    ctx.globalAlpha = 1;
+    ctx.fillStyle = '#ffffff'; ctx.fillRect(Math.round(sx), Math.round(beamTop), 1, Math.round(sy - beamTop - 6));
+  }
+  if (N > 0) drawCrowd(sx, sy + Math.round(pushY), N, COM_A, COM_B, lean);
   for (const f of fallers) {                    // tumbling bodies, rotation snapped to 45 degrees
     ctx.save();
     ctx.globalAlpha = Math.min(1, f.life / 0.4);
@@ -865,7 +1055,17 @@ function drawScene() {
   for (const h of helpers) ctx.drawImage(BIKER, Math.round(h.x - 4), sy - 6);
   for (const b of bullets) {
     ctx.fillStyle = b.col;
-    ctx.fillRect(Math.round(b.x), Math.round(b.y), b.big ? 2 : 1, b.big ? 3 : 2);
+    const x = Math.round(b.x), y = Math.round(b.y);
+    if (b.kind === 'blast') { ctx.fillRect(x - 1, y - 1, 4, 4); ctx.fillStyle = '#ff9f1c'; ctx.fillRect(x, y, 2, 2); }
+    else if (b.kind === 'knife') { ctx.fillRect(x, y, 1, 4); ctx.fillStyle = '#a0622d'; ctx.fillRect(x, y + 4, 1, 1); }
+    else if (b.kind === 'cb') {                   // spinning boomerang
+      if ((t * 12 | 0) & 1) { ctx.fillRect(x - 1, y, 3, 1); ctx.fillRect(x - 1, y, 1, 2); }
+      else { ctx.fillRect(x - 1, y + 1, 3, 1); ctx.fillRect(x + 1, y - 1, 1, 2); }
+    } else ctx.fillRect(x, y, b.big ? 2 : 1, b.big ? 3 : 2);
+  }
+  for (const r of rings) {                        // explosion ring, 16 pixels around
+    ctx.fillStyle = r.life > 0.2 ? '#ffffff' : '#ff9f1c';
+    for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8; ctx.fillRect(Math.round(r.x + Math.cos(a) * r.r), Math.round(r.y + Math.sin(a) * r.r), 1, 1); }
   }
   for (const tm of tomatoes) ctx.drawImage(TOMATO, Math.round(tm.x - 1), Math.round(tm.y - 1));
   for (const th of things) if (th.type === 'flyer') drawThing(th);   // flyers float above everything
@@ -924,6 +1124,7 @@ function startLevel(lv, newRun) {
   pulse = 0; fireAcc = 0; flash = 0; bombT = 0; weapon = 'normal'; weaponT = 0; lastCause = CAUSE.mob;
   gates = []; mobs = []; bullets = []; tomatoes = []; parts = []; things = []; cannons = []; helpers = [];
   pops = []; fallers = []; shake = 0; lean = 0;
+  pushV = 0; pushY = 0; mineT = 0; beamTop = -1; mines = []; rings = []; bossLine = '';
   boss = null; crossing = null;
   genLevel(lv);
   setState('play');
@@ -983,7 +1184,7 @@ function levelClear() {
   score += bonus;
   unlocked = Math.max(unlocked, level + 1); save('omssr.unlocked', unlocked);
   $('clearTitle').textContent = 'LEVEL ' + level + ' CLEARED';
-  $('clearMsg').textContent = pick(CLEAR_LINES).replace('%', ri(3, 17));
+  $('clearMsg').textContent = (bossLine ? bossLine + ' ' : '') + pick(CLEAR_LINES).replace('%', ri(3, 17));
   $('clearScore').textContent = 'BONUS +' + bonus + ' - SCORE ' + score;
   setState('clear');
 }

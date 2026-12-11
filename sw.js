@@ -1,7 +1,7 @@
 // Offline cache for Open Mic Arcade.
 // Serves from cache first (works in airplane mode), refreshes the cache in the background when online.
 // Bump CACHE whenever a file is added, renamed or changed, so phones pick up the update.
-const CACHE = 'oma-v1';
+const CACHE = 'oma-v2';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './icon-180.png', './icon-512.png',
   './shared/arcade.css', './shared/pixel.js',
