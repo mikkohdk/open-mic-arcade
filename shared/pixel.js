@@ -1,10 +1,11 @@
 // Shared pixel engine for Open Mic Arcade games.
-// Canvas sizing (180 px wide, scaled up), sprites, 3x5 pixel font, a fixed-rate loop
+// Canvas sizing (180 px wide by default, or <html data-w="240"> for a sharper game; scaled up), sprites, 3x5 pixel font, a fixed-rate loop
 // (20 fps: retro look + battery), hit effects (pop text, sparks, tumbling bodies, shake),
 // storage, high scores and overlay helpers. Every game page has <canvas id="c">.
 'use strict';
 window.PX = (() => {
-  const W = 180;
+  const W = +document.documentElement.dataset.w || 180;
+  const U = W / 180;            // height limits scale with the width
   let H = 320;
   const cv = document.getElementById('c');
   const ctx = cv.getContext('2d');
@@ -67,7 +68,7 @@ window.PX = (() => {
   let onResize = null;
   function fit() {
     const iw = window.innerWidth, ih = window.innerHeight;
-    H = Math.max(300, Math.min(420, Math.round(W * ih / iw)));
+    H = Math.max(Math.round(300 * U), Math.min(Math.round(420 * U), Math.round(W * ih / iw)));
     cv.width = W; cv.height = H;
     const s = Math.min(iw / W, ih / H);
     cv.style.width = Math.floor(W * s) + 'px';

@@ -56,8 +56,10 @@ const GAMES = [
     hs: 'oma.pinball.hs', icon: ['p.....p', 'p.mmm.p', 'p.mwm.p', 'p.mmm.p', 'p..s..p', 'pss.ssp', 'ppppppp'] },
   { id: 'flyers', name: 'FLYER WARS', desc: 'Place cannons, walls, lasers and drones. Cover more of the club in blue than your rival.',
     hs: 'oma.flyers.hs', icon: ['rrrrrrr', 'rr.r.rr', 'rrrrrrr', '.......', 'sssssss', 'ss.s.ss', 'sssssss'] },
+  { id: 'haitari', name: 'HAITARIUKKO', desc: 'Fold the paper, draw your part in secret, pass the phone. Unfold and laugh.',
+    tag: 'PASS AND PLAY - 2+ PLAYERS', icon: ['wwwwwww', 'w.sss.w', 'wwwwwww', 'w.rrr.w', 'wwwwwww', 'w.n.n.w', 'wwwwwww'] },
 ];
-const VERSION = 'v4 - 2026-12-14';   // keep in step with CACHE in sw.js
+const VERSION = 'v5 - 2026-12-14';   // keep in step with CACHE in sw.js
 
 const list = $('list');
 list.style.cssText = 'display:flex;flex-direction:column;gap:10px;width:100%;align-items:center';
@@ -72,10 +74,10 @@ for (const g of GAMES) {
   x.imageSmoothingEnabled = false;
   x.drawImage(ic, 0, 0, 14, 14);
   a.appendChild(big);
-  const best = hs.best(g.hs);
+  const best = g.hs ? hs.best(g.hs) : 0;
   const info = document.createElement('div');
   info.innerHTML = `<div class="t">${g.name}</div><div class="d">${g.desc}</div>` +
-                   `<div class="best">${best ? 'BEST ' + best : 'NOT PLAYED YET'}</div>`;
+                   `<div class="best">${g.tag || (best ? 'BEST ' + best : 'NOT PLAYED YET')}</div>`;
   a.appendChild(info);
   list.appendChild(a);
 }
