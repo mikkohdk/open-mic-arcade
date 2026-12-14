@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-root="../../" data-w="240">
+<html lang="en" data-root="../../" data-w="300" data-hd="1">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="../../shared/arcade.css">
 </head>
 <body>
-<div id="wrap"><canvas id="c" width="180" height="320"></canvas></div>
+<div id="wrap"><canvas id="c" width="300" height="520"></canvas></div>
 
 <div id="hud">
   <div>
@@ -24,7 +24,7 @@
 
 <div class="ov on" id="menu">
   <h1>FLYER<br>WARS</h1>
-  <p>Two comedians, one club, one gig. Cover more of the room in your colour (blue) than your rival before showtime. Pick a gadget in the bottom bar, then tap your half of the room to place it. New gadgets unlock as the clock runs: Confetti Cannon, Wall of Protection, Pun Blaster, Spotlight Laser, Flyer Drone.</p>
+  <p>Two comedians, one club, one gig. Cover more of the room in your colour (blue) than your rival before showtime. One clock: every few seconds you get to place ONE gadget on your half, so choose well. New gadgets unlock as the round goes on: Confetti Cannon, Wall of Protection, Pun Blaster, Spotlight Laser, Flyer Drone.</p>
   <button class="b" id="btnPlay">START THE WAR</button>
   <a class="b alt" href="../../index.html">ARCADE</a>
   <div class="hst">HIGH SCORES</div>
@@ -59,26 +59,26 @@
 <script>
 (() => {
 'use strict';
-const { W, ctx, $, sprite, textS, rnd, ri, clamp, pick, pop, burst, kick } = PX;
+const { W, ctx, $, textS, rnd, clamp, pick, pop, burst, kick } = PX;
 const HS = 'oma.flyers.hs';
 
 // ---------- tuning ----------
 const T = {
   roundTime: 60,      // seconds per club
+  clock: 4,           // seconds between gadgets: ONE clock for every gadget
   maxGadgets: 10,     // per side
-  aiThink: 1.6,       // seconds between rival decisions at level 1
-  aiSlow: 1.8,        // rival cooldowns x this at level 1, falls 0.2 per level (min 0.85)
+  aiSlow: 1.5,        // rival clock = clock x this at club 1, minus 0.12 per club (min 0.9)
 };
-// unlock = seconds into the round; cd = cooldown after placing
+// unlock = seconds into the round
 const KINDS = [
-  { id: 'cannon', label: 'CANNON', name: 'CONFETTI CANNON',    unlock: 0,  cd: 5,  hp: 6, rate: 1.6 },
-  { id: 'wall',   label: 'WALL',   name: 'WALL OF PROTECTION', unlock: 6,  cd: 6,  hp: 12 },
-  { id: 'blast',  label: 'BLAST',  name: 'PUN BLASTER',        unlock: 14, cd: 6,  hp: 4, rate: 0.45 },
-  { id: 'laser',  label: 'LASER',  name: 'SPOTLIGHT LASER',    unlock: 24, cd: 9,  hp: 4, rate: 2.4 },
-  { id: 'drone',  label: 'DRONE',  name: 'FLYER DRONE',        unlock: 34, cd: 10, hp: 3, life: 14 },
+  { id: 'cannon', label: 'CANNON', unlock: 0,  hp: 6, rate: 1.6 },
+  { id: 'wall',   label: 'WALL',   unlock: 6,  hp: 12 },
+  { id: 'blast',  label: 'BLASTER', unlock: 14, hp: 4, rate: 0.45 },
+  { id: 'laser',  label: 'LASER',  unlock: 24, hp: 4, rate: 2.4 },
+  { id: 'drone',  label: 'DRONE',  unlock: 34, hp: 3, life: 14 },
 ];
-const PLACE_SAY = { cannon: ['BOOM TIME', 'CONFETTI!'], wall: ['NOBODY PASSES', 'BOUNCER ON'], blast: ['PUN GUN', 'PEW'],
-                    laser: ['SPOTLIGHT!', 'ZAP'], drone: ['BZZZ', 'UP UP'] };
+const PLACE_SAY = { cannon: ['BOOM TIME', 'CONFETTI!'], wall: ['NOBODY PASSES', 'BOUNCER ON'], blast: ['PUN GUN', 'PEW PEW'],
+                    laser: ['SPOTLIGHT!', 'ZAP'], drone: ['BZZZ', 'UP UP AWAY'] };
 const KILL_SAY = ['HECKLED TO DEATH', 'CANCELLED', 'BOOED OFF', 'BIT DIED'];
 const LOSS_SAY = ['THAT WAS MY BEST BIT', 'OUCH', 'RUDE'];
 const LEAD_SAY = ['THE ROOM IS YOURS', 'KILLING IT', 'THEY LOVE THE BLUE'];
@@ -91,92 +91,85 @@ const WIN = ['The booker loved the blue.', 'Your face is on every wall. Slightly
 const LOSE = ['The booker went with the louder flyers.', 'Your flyers were under their flyers.',
               'They booked the one with the red flyers. It is always red.', 'Nobody saw your flyers. Literally.'];
 
-// U scales distances so the game plays the same at the sharper 240 px width
-const U = W / 180, CELL = 4, TOP = Math.round(34 * U), BAR = Math.round(30 * U), COLS = W / CELL, SLOT = W / 5;
-const WALL = Math.round(14 * U);   // half-width of a wall
+// U scales distances: the game was tuned at 180 units wide, this canvas is 300
+const U = W / 180, CELL = 5, TP = 10, COLS = W / CELL, SLOT = W / 5;
+const TOP = Math.round(34 * U), BAR = Math.round(36 * U), WALL = Math.round(14 * U);
+// flat-shaded low-poly palette: hi = lit face, mid = top, lo = shadow face; floor tiles get a bevel
 const SIDE = [
-  { shirt: '#3fd0ff', floor: '#0c3d4d', dir: -1 },   // you, bottom half, shoot up
-  { shirt: '#ff4d4d', floor: '#4d1414', dir: 1 },    // rival, top half, shoot down
+  { hi: '#a6ecff', mid: '#3fb6e8', lo: '#1d6d94', dir: -1, tile: ['#3d9cc4', '#24719a', '#174f6d'] },  // you, bottom half
+  { hi: '#ffae9f', mid: '#e8483f', lo: '#962620', dir: 1,  tile: ['#c44a40', '#8e322b', '#64221d'] },  // rival, top half
 ];
-
-// ---------- sprites (X = team colour; rival versions are flipped upside down) ----------
-const ART = {
-  cannon: ['..XXX..', '..XwX..', '..XwX..', '.XXXXX.', 'XXXXXXX', 'XkXXXkX', '.k...k.'],
-  wall:   ['XXXXXXX', 'XwXwXwX', 'XXXXXXX', '.......', 'XXXXXXX', 'XwXwXwX', 'XXXXXXX'],
-  blast:  ['...w...', '..XwX..', '.XXXXX.', 'XXwXwXX', '.XXXXX.', '..X.X..', '.X...X.'],
-  laser:  ['...w...', '...w...', '..XXX..', '.XXwXX.', '.XXXXX.', '..XXX..', '.XXXXX.'],
-  drone:  ['X.....X', '.XXXXX.', '..XwX..', '..XXX..', '.XXXXX.', 'X.....X', '.......'],
-};
-function teamSprite(rows, col) { PX.PAL.X = col; const s = sprite(rows); delete PX.PAL.X; return s; }
-const SPR = [{}, {}];
-for (const k in ART) {
-  SPR[0][k] = teamSprite(ART[k], SIDE[0].shirt);
-  SPR[1][k] = teamSprite(ART[k].slice().reverse(), SIDE[1].shirt);
-}
+const EMPTY_TILE = ['#16161b', '#101014', '#0b0b0e'];
 
 // ---------- state ----------
 let state = 'menu', level = 1, score = 0, timeLeft = 0, t = 0;
 let ROWS = 60, grid, counts = [0, 0], floorCv, floorCtx;
 let gadgets = [], shots = [], beams = [];
-let cds = [0, 0, 0, 0, 0], aiCds = [0, 0, 0, 0, 0], aiT = 0, selected = -1, unlocked = 1, leader = -1, saidTen = false;
+let clock = 0, aiClock = 0, selected = 0, unlocked = 1, leader = -1, saidTen = false;
 
 const fTop = () => TOP, fBot = () => TOP + ROWS * CELL, mid = () => TOP + ROWS * CELL / 2;
-const barY = () => fBot() + 2;
-// pop text centred on x, kept on screen
-const say = (msg, x, y, col) => pop(msg, clamp(x, msg.length * 2 + 2, W - msg.length * 2 - 2), y, col);
+const barY = () => fBot() + 3;
 const rivalName = () => RIVALS[(level - 1) % RIVALS.length];
 const kind = id => KINDS.find(k => k.id === id);
+const aiClockLen = () => T.clock * Math.max(0.9, T.aiSlow - 0.12 * (level - 1));
+// pop text centred on x, kept on screen
+const say = (msg, x, y, col) => pop(msg, clamp(x, msg.length * 3 + 4, W - msg.length * 3 - 4), y, col);
 
+// ---------- floor ----------
+function drawTile(c, r, who) {
+  const x = c * TP, y = r * TP, col = who < 0 ? EMPTY_TILE : SIDE[who].tile;
+  floorCtx.fillStyle = col[1]; floorCtx.fillRect(x, y, TP - 1, TP - 1);
+  floorCtx.fillStyle = col[0]; floorCtx.fillRect(x, y, TP - 1, 2);            // lit top edge
+  floorCtx.fillStyle = col[2]; floorCtx.fillRect(x, y + TP - 3, TP - 1, 2);   // shadowed bottom edge
+}
 function setupFloor() {
-  ROWS = Math.floor((PX.H - TOP - BAR - 2) / CELL);
+  ROWS = Math.floor((PX.H - TOP - BAR - 6) / CELL);
   if (ROWS % 2) ROWS--;
   grid = new Int8Array(COLS * ROWS).fill(-1);
   counts = [0, 0];
   floorCv = document.createElement('canvas');
-  floorCv.width = COLS; floorCv.height = ROWS;
+  floorCv.width = COLS * TP; floorCv.height = ROWS * TP;
   floorCtx = floorCv.getContext('2d');
+  floorCtx.fillStyle = '#000'; floorCtx.fillRect(0, 0, floorCv.width, floorCv.height);
+  for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) drawTile(c, r, -1);
 }
-
-function startRound() {
-  setupFloor();
-  gadgets = []; shots = []; beams = [];
-  cds = [0, 0, 0, 0, 0]; aiCds = [1.5, 0, 0, 0, 0]; aiT = 2; selected = 0; unlocked = 1;
-  timeLeft = T.roundTime; t = 0; leader = -1; saidTen = false;
-  PX.clearFx();
-  setState('play');
-  PX.banner('CLUB ' + level + ' VS ' + rivalName() + '. PLACE A CANNON!');
-}
-
-// ---------- painting ----------
 function paintCell(c, r, who) {
   if (c < 0 || r < 0 || c >= COLS || r >= ROWS) return;
   const k = r * COLS + c, old = grid[k];
   if (old === who) return;
   if (old >= 0) counts[old]--;
   grid[k] = who; counts[who]++;
-  floorCtx.fillStyle = SIDE[who].floor;
-  floorCtx.fillRect(c, r, 1, 1);
+  drawTile(c, r, who);
 }
-function paintAt(x, y, rad, who) {
-  const cx = x / CELL, cy = (y - TOP) / CELL, R = Math.ceil(rad);
-  for (let r = Math.floor(cy) - R; r <= Math.floor(cy) + R; r++)
-    for (let c = Math.floor(cx) - R; c <= Math.floor(cx) + R; c++)
-      if ((c + 0.5 - cx) ** 2 + (r + 0.5 - cy) ** 2 <= rad * rad) paintCell(c, r, who);
+function paintAt(x, y, rad, who) {   // rad in canvas units
+  const cx = x / CELL, cy = (y - TOP) / CELL, R = rad / CELL, Ri = Math.ceil(R);
+  for (let r = Math.floor(cy) - Ri; r <= Math.floor(cy) + Ri; r++)
+    for (let c = Math.floor(cx) - Ri; c <= Math.floor(cx) + Ri; c++)
+      if ((c + 0.5 - cx) ** 2 + (r + 0.5 - cy) ** 2 <= R * R) paintCell(c, r, who);
 }
 const pct = i => Math.round(100 * counts[i] / (COLS * ROWS));
 
+function startRound() {
+  setupFloor();
+  gadgets = []; shots = []; beams = [];
+  clock = 0; aiClock = 2; selected = 0; unlocked = 1;
+  timeLeft = T.roundTime; t = 0; leader = -1; saidTen = false;
+  PX.clearFx();
+  setState('play');
+  PX.banner('CLUB ' + level + ' VS ' + rivalName() + '. PLACE A CANNON!');
+}
+
 // ---------- gadgets ----------
-function onMySide(side, y) { return side === 0 ? y > mid() + 4 && y < fBot() - 3 : y > fTop() + 3 && y < mid() - 4; }
+function onMySide(side, y) { return side === 0 ? y > mid() + 5 * U && y < fBot() - 4 * U : y > fTop() + 4 * U && y < mid() - 5 * U; }
 function place(side, i, x, y) {
   const k = KINDS[i];
-  x = clamp(x, 5, W - 5);
-  if (gadgets.filter(g => g.side === side).length >= T.maxGadgets) { if (side === 0) say('TOO MANY TOYS', x, y - 10, '#aaa'); return false; }
-  const g = { side, kind: k.id, x, y, hp: k.hp, maxHp: k.hp, cd: rnd(0.3, 0.9), life: k.life || 0, tx: x, ty: y };
-  if (k.id === 'wall') { g.x = clamp(x, WALL + 1, W - WALL - 1); }
-  gadgets.push(g);
-  paintAt(x, y, 3 * U, side);
-  if (side === 0) { cds[i] = k.cd; say(pick(PLACE_SAY[k.id]), x, y - 12, '#ffd23f'); kick(1, 20); }
-  else aiCds[i] = k.cd * Math.max(0.85, T.aiSlow - 0.2 * (level - 1));
+  if (gadgets.filter(g => g.side === side).length >= T.maxGadgets) { if (side === 0) say('TOO MANY TOYS', x, y - 10 * U, '#aaa'); return false; }
+  x = k.id === 'wall' ? clamp(x, WALL + 1, W - WALL - 1) : clamp(x, 6 * U, W - 6 * U);
+  gadgets.push({ side, kind: k.id, x, y, hp: k.hp, maxHp: k.hp, cd: rnd(0.3, 0.9), life: k.life || 0, tx: x, ty: y, born: t });
+  paintAt(x, y, 12 * U, side);
+  burst(x, y, SIDE[side].hi, 8);
+  if (side === 0) { clock = T.clock; say(pick(PLACE_SAY[k.id]), x, y - 12 * U, '#ffd23f'); kick(1, 20); }
+  else aiClock = aiClockLen() * rnd(0.9, 1.2);
   return true;
 }
 
@@ -185,60 +178,60 @@ function fire(g) {
   const dir = SIDE[g.side].dir;
   if (g.kind === 'cannon') {
     // lob a big splash somewhere ahead, mostly into the rival's half
-    const ty = g.side === 0 ? rnd(fTop() + 6, mid() + 20) : rnd(mid() - 20, fBot() - 6);
-    shoot(g, clamp(g.x + rnd(-50, 50) * U, 4, W - 4), ty, 85 * U, 3.4 * U, 2);
+    const ty = g.side === 0 ? rnd(fTop() + 6 * U, mid() + 20 * U) : rnd(mid() - 20 * U, fBot() - 6 * U);
+    shoot(g, clamp(g.x + rnd(-50, 50) * U, 4, W - 4), ty, 85 * U, 13.6 * U, 2, true);
   } else if (g.kind === 'blast') {
     let best = null, bd = 130 * U;
     for (const e of enemyOf(g.side)) { const d = Math.hypot(e.x - g.x, e.y - g.y); if (d < bd) { bd = d; best = e; } }
-    if (best) shoot(g, best.x, best.y, 150 * U, 1.6 * U, 1);
-    else shoot(g, clamp(g.x + rnd(-30, 30) * U, 4, W - 4), g.y + dir * rnd(30, 70) * U, 150 * U, 1.6 * U, 1);
+    if (best) shoot(g, best.x, best.y, 150 * U, 6.4 * U, 1, false);
+    else shoot(g, clamp(g.x + rnd(-30, 30) * U, 4, W - 4), g.y + dir * rnd(30, 70) * U, 150 * U, 6.4 * U, 1, false);
   } else if (g.kind === 'laser') {
     // straight beam to the far wall, stopped by the first enemy gadget in its path
-    let y = g.y;
+    let y = g.y + dir * 7 * U;
     const end = g.side === 0 ? fTop() : fBot();
     for (; (end - y) * dir > 0; y += dir * CELL) {
-      const hit = enemyOf(g.side).find(e => Math.abs(e.y - y) < 4 && Math.abs(e.x - g.x) < (e.kind === 'wall' ? WALL + 1 : 5));
+      const hit = enemyOf(g.side).find(e => Math.abs(e.y - y) < 4 * U && Math.abs(e.x - g.x) < (e.kind === 'wall' ? WALL + 1 : 5 * U));
       if (hit) { damage(hit, 3, g.side); break; }
-      paintAt(g.x, y, 1.6 * U, g.side);
+      paintAt(g.x, y, 6.4 * U, g.side);
     }
-    beams.push({ x: g.x, y0: g.y, y1: y, side: g.side, t: 0.25 });
+    beams.push({ x: g.x, y0: g.y + dir * 7 * U, y1: y, side: g.side, t: 0.3 });
   }
 }
-function shoot(g, tx, ty, sp, r, dmg) {
-  const dx = tx - g.x, dy = ty - g.y, d = Math.hypot(dx, dy) || 1;
-  shots.push({ side: g.side, x: g.x, y: g.y, vx: dx / d * sp, vy: dy / d * sp, left: d, r, dmg });
+function shoot(g, tx, ty, sp, r, dmg, lob) {
+  const sy = g.y + SIDE[g.side].dir * 5 * U;
+  const dx = tx - g.x, dy = ty - sy, d = Math.hypot(dx, dy) || 1;
+  shots.push({ side: g.side, x: g.x, y: sy, vx: dx / d * sp, vy: dy / d * sp, left: d, tot: d, r, dmg, lob });
 }
 function damage(e, dmg, by) {
-  e.hp -= dmg;
-  burst(e.x, e.y, SIDE[by].shirt, 4);
+  e.hp -= dmg; e.hit = 0.15;
+  burst(e.x, e.y, SIDE[by].hi, 4);
   if (e.hp <= 0 && !e.dead) {
     e.dead = true;
-    burst(e.x, e.y, SIDE[e.side].shirt, 12);
-    paintAt(e.x, e.y, 3 * U, by);
-    const msg = e.side === 1 ? pick(KILL_SAY) : pick(LOSS_SAY);
-    say(msg, e.x, e.y - 12, e.side === 1 ? '#ffd23f' : '#ff4d4d');
+    burst(e.x, e.y, SIDE[e.side].mid, 16);
+    paintAt(e.x, e.y, 12 * U, by);
+    say(e.side === 1 ? pick(KILL_SAY) : pick(LOSS_SAY), e.x, e.y - 12 * U, e.side === 1 ? '#ffd23f' : '#ff6b5f');
     kick(e.side === 0 ? 3 : 2, e.side === 0 ? 60 : 30);
   }
 }
 
-// ---------- rival brain ----------
+// ---------- rival brain: same single clock, just slower ----------
 function aiMove() {
-  const ready = KINDS.map((k, i) => i).filter(i => i < unlocked && aiCds[i] <= 0);
-  if (!ready.length || gadgets.filter(g => g.side === 1).length >= T.maxGadgets) return;
+  if (gadgets.filter(g => g.side === 1).length >= T.maxGadgets) { aiClock = 1; return; }
+  const ready = KINDS.map((k, i) => i).filter(i => i < unlocked);
   const threats = gadgets.filter(g => g.side === 0 && (g.kind === 'cannon' || g.kind === 'laser'));
   const walls = gadgets.filter(g => g.side === 1 && g.kind === 'wall').length;
   let i;
-  if (ready.includes(1) && threats.length > walls && Math.random() < 0.7) i = 1;
+  if (ready.includes(1) && threats.length > walls + 1 && Math.random() < 0.6) i = 1;
   else {
     const bag = [];
     for (const j of ready) for (let n = 0; n < [3, 1, 2, 2, 2][j]; n++) bag.push(j);
     i = pick(bag);
   }
   const k = KINDS[i], m = mid();
-  let x = rnd(10, W - 10), y;
-  if (k.id === 'wall') { const th = threats.length ? pick(threats) : null; x = th ? th.x + rnd(-6, 6) : x; y = m - rnd(8, 16) * U; }
-  else if (k.id === 'cannon') y = rnd(fTop() + 8, fTop() + (m - fTop()) * 0.45);
-  else y = rnd(fTop() + (m - fTop()) * 0.35, m - 10);
+  let x = rnd(10 * U, W - 10 * U), y;
+  if (k.id === 'wall') { const th = threats.length ? pick(threats) : null; x = th ? th.x + rnd(-6, 6) * U : x; y = m - rnd(10, 18) * U; }
+  else if (k.id === 'cannon') y = rnd(fTop() + 8 * U, fTop() + (m - fTop()) * 0.45);
+  else y = rnd(fTop() + (m - fTop()) * 0.35, m - 12 * U);
   place(1, i, x, y);
 }
 
@@ -248,22 +241,22 @@ function tick(dt) {
   timeLeft -= dt;
   if (!saidTen && timeLeft <= 10) { saidTen = true; PX.banner('10 SECONDS TO SHOWTIME'); }
   if (timeLeft <= 0) return endRound();
-  // unlocks
   while (unlocked < KINDS.length && t >= KINDS[unlocked].unlock) { PX.banner(UNLOCK_SAY[KINDS[unlocked].id]); unlocked++; }
-  for (let i = 0; i < 5; i++) { cds[i] = Math.max(0, cds[i] - dt); aiCds[i] = Math.max(0, aiCds[i] - dt); }
-  aiT -= dt;
-  if (aiT <= 0) { aiT = T.aiThink * Math.max(0.5, 1 - 0.1 * (level - 1)) * rnd(0.7, 1.3); aiMove(); }
+  clock = Math.max(0, clock - dt);
+  aiClock -= dt;
+  if (aiClock <= 0) aiMove();
 
   for (const g of gadgets) {
     if (g.dead) continue;
+    g.hit = Math.max(0, (g.hit || 0) - dt);
     const k = kind(g.kind);
     if (g.kind === 'drone') {
       g.life -= dt;
-      if (g.life <= 0) { g.dead = true; burst(g.x, g.y, SIDE[g.side].shirt, 6); continue; }
-      if (Math.hypot(g.tx - g.x, g.ty - g.y) < 3) { g.tx = rnd(6, W - 6); g.ty = rnd(fTop() + 6, fBot() - 6); }
+      if (g.life <= 0) { g.dead = true; burst(g.x, g.y, SIDE[g.side].mid, 8); continue; }
+      if (Math.hypot(g.tx - g.x, g.ty - g.y) < 3 * U) { g.tx = rnd(6 * U, W - 6 * U); g.ty = rnd(fTop() + 6 * U, fBot() - 6 * U); }
       const dx = g.tx - g.x, dy = g.ty - g.y, d = Math.hypot(dx, dy) || 1;
       g.x += dx / d * 32 * U * dt; g.y += dy / d * 32 * U * dt;
-      paintAt(g.x, g.y, 2 * U, g.side);
+      paintAt(g.x, g.y, 8 * U, g.side);
       continue;
     }
     if (!k.rate) continue;
@@ -273,11 +266,12 @@ function tick(dt) {
   for (const s of shots) {
     const st = Math.hypot(s.vx, s.vy) * dt;
     s.x += s.vx * dt; s.y += s.vy * dt; s.left -= st;
-    const hit = enemyOf(s.side).find(e => e.kind === 'wall'
-      ? Math.abs(e.x - s.x) < WALL + 1 && Math.abs(e.y - s.y) < 4
-      : Math.abs(e.x - s.x) < 4 && Math.abs(e.y - s.y) < 4);
+    // a lobbed confetti ball only hits what is under it when it lands; blaster bolts hit on the way
+    const hits = e => e.kind === 'wall' ? Math.abs(e.x - s.x) < WALL + 1 && Math.abs(e.y - s.y) < 4 * U
+                                        : Math.abs(e.x - s.x) < 5 * U && Math.abs(e.y - s.y) < 5 * U;
+    const hit = (!s.lob || s.left <= 0 || s.left < 10 * U) ? enemyOf(s.side).find(hits) : null;
     if (hit) { s.dead = true; damage(hit, s.dmg, s.side); if (hit.kind !== 'wall') paintAt(s.x, s.y, s.r * 0.6, s.side); continue; }
-    if (s.left <= 0) { s.dead = true; paintAt(s.x, s.y, s.r, s.side); if (s.r > 2 * U) burst(s.x, s.y, SIDE[s.side].shirt, 3); }
+    if (s.left <= 0) { s.dead = true; paintAt(s.x, s.y, s.r, s.side); if (s.lob) burst(s.x, s.y, SIDE[s.side].hi, 6); }
     if (s.x < 0 || s.x > W || s.y < fTop() || s.y > fBot()) s.dead = true;
   }
   shots = shots.filter(s => !s.dead);
@@ -290,55 +284,149 @@ function tick(dt) {
   leader = lead;
 }
 
-// ---------- draw ----------
+// ---------- low-poly drawing ----------
+function poly(col, ...p) {
+  ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(p[0], p[1]);
+  for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1]);
+  ctx.closePath(); ctx.fill();
+}
+function ell(col, x, y, rx, ry) { ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); }
+function box(col, x, y, w, h) { ctx.fillStyle = col; ctx.fillRect(x, y, w, h); }
+function rrect(col, x, y, w, h, r) {
+  ctx.fillStyle = col; ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); ctx.fill();
+}
+const SHADOW = 'rgba(0,0,0,0.55)';
+
+// u = size unit (U on the floor, smaller in the bar); the light comes from the top left
+function drawGadget(id, side, x, y, u, g) {
+  const c = SIDE[side], d = c.dir, flash = g && g.hit > 0;
+  const hi = flash ? '#fff' : c.hi, md = flash ? '#fff' : c.mid, lo = c.lo;
+  switch (id) {
+    case 'cannon': {
+      ell(SHADOW, x + u, y + 3 * u, 5.5 * u, 2.2 * u);
+      poly(lo, x - 4.5 * u, y, x - 2.2 * u, y + 2 * u, x - 2.2 * u, y + 4 * u, x - 4.5 * u, y + 2 * u);           // left face
+      box(lo, x - 2.2 * u, y + 2 * u, 4.4 * u, 2 * u);                                                          // front face
+      box('rgba(0,0,0,0.2)', x - 2.2 * u, y + 2 * u, 4.4 * u, 2 * u);
+      poly(lo, x + 2.2 * u, y + 2 * u, x + 4.5 * u, y, x + 4.5 * u, y + 2 * u, x + 2.2 * u, y + 4 * u);           // right face
+      poly('rgba(0,0,0,0.4)', x + 2.2 * u, y + 2 * u, x + 4.5 * u, y, x + 4.5 * u, y + 2 * u, x + 2.2 * u, y + 4 * u);
+      poly(md, x - 4.5 * u, y, x - 2.2 * u, y - 2.5 * u, x + 2.2 * u, y - 2.5 * u, x + 4.5 * u, y, x + 2.2 * u, y + 2 * u, x - 2.2 * u, y + 2 * u);  // top
+      poly(hi, x - 4.5 * u, y, x - 2.2 * u, y - 2.5 * u, x, y - 2.5 * u, x - 1 * u, y);                         // lit facet
+      // barrel toward the enemy
+      const by = d < 0 ? y - 7 * u : y;
+      box(lo, x - 1.3 * u, by, 2.6 * u, 7 * u);
+      box(hi, x - 1.3 * u, by, 1.1 * u, 7 * u);
+      box('#111', x - 1.3 * u, d < 0 ? by : by + 6 * u, 2.6 * u, 1.1 * u);
+      break;
+    }
+    case 'wall': {
+      const L = g ? WALL : 5.5 * u;            // shorter in the gadget bar
+      box(SHADOW, x - L + u, y + 2.5 * u, 2 * L, 2 * u);
+      box(lo, x - L, y, 2 * L, 2.6 * u);                                     // front face
+      box(md, x - L, y - 2.6 * u, 2 * L, 2.6 * u);                           // top face
+      box(hi, x - L, y - 2.6 * u, 2 * L, 0.7 * u);
+      for (let i = 0; i + 2.6 * u <= 2 * L + 0.1; i += 5.2 * u) {             // battlements
+        box(md, x - L + i, y - 4.4 * u, 2.6 * u, 1.8 * u);
+        box(hi, x - L + i, y - 4.4 * u, 2.6 * u, 0.6 * u);
+      }
+      for (let i = 4 * u; i < 2 * L; i += 6 * u) box('rgba(0,0,0,0.3)', x - L + i, y + 0.4 * u, 0.5 * u, 1.8 * u);  // bricks
+      break;
+    }
+    case 'blast': {
+      ell(SHADOW, x + u, y + 3 * u, 5 * u, 2 * u);
+      const by = d < 0 ? y - 7 * u : y + 1 * u;
+      box(lo, x - 2.6 * u, by, 1.4 * u, 6 * u); box(lo, x + 1.2 * u, by, 1.4 * u, 6 * u);   // twin barrels
+      poly(md, x, y - 4 * u, x + 4.5 * u, y, x - 4.5 * u, y);                // upper facets
+      poly(hi, x, y - 4 * u, x, y, x - 4.5 * u, y);
+      poly(lo, x - 4.5 * u, y, x, y + 3.2 * u, x, y);                        // lower facets
+      poly(lo, x, y, x, y + 3.2 * u, x + 4.5 * u, y);
+      poly('rgba(0,0,0,0.35)', x, y, x, y + 3.2 * u, x + 4.5 * u, y);
+      ell('#fff', x - 0.6 * u, y - 1.2 * u, 0.9 * u, 0.9 * u);
+      break;
+    }
+    case 'laser': {
+      ell(SHADOW, x + u, y + 2.5 * u, 4 * u, 1.8 * u);
+      box(md, x - 2.2 * u, y - 6 * u, 2.2 * u, 8 * u);                        // lit face
+      box(lo, x, y - 6 * u, 2.2 * u, 8 * u);                                  // shadow face
+      box(hi, x - 2.2 * u, y - 6 * u, 0.7 * u, 8 * u);
+      poly(hi, x - 2.2 * u, y - 6 * u, x, y - 7.4 * u, x + 2.2 * u, y - 6 * u, x, y - 4.8 * u);   // cap
+      const ready = g && g.cd < 0.5 && ((t * 10 | 0) & 1);
+      ell(ready ? '#fff' : hi, x, d < 0 ? y - 8.4 * u : y + 3 * u, 1.3 * u, 1.3 * u);              // lens
+      break;
+    }
+    case 'drone': {
+      const hov = Math.sin(t * 6 + x) * 0.8 * u, sy = y - 4 * u + hov;
+      ell('rgba(0,0,0,0.45)', x, y + 2 * u, 3.4 * u, 1.3 * u);               // shadow on the floor
+      ctx.strokeStyle = lo; ctx.lineWidth = 0.9 * u; ctx.beginPath();
+      ctx.moveTo(x - 4 * u, sy - 2.5 * u); ctx.lineTo(x + 4 * u, sy + 2.5 * u);
+      ctx.moveTo(x + 4 * u, sy - 2.5 * u); ctx.lineTo(x - 4 * u, sy + 2.5 * u); ctx.stroke();
+      const spin = 1.5 + Math.abs(Math.sin(t * 25)) * 1.2;
+      for (const [ax, ay] of [[-4, -2.5], [4, -2.5], [-4, 2.5], [4, 2.5]]) ell('rgba(255,255,255,0.45)', x + ax * u, sy + ay * u, spin * u, 0.7 * u);
+      ell(lo, x, sy + 0.6 * u, 2.7 * u, 2.1 * u);
+      ell(md, x, sy, 2.7 * u, 2 * u);
+      ell(hi, x - 0.9 * u, sy - 0.7 * u, 1 * u, 0.7 * u);
+      break;
+    }
+  }
+  if (g && g.hp < g.maxHp) {
+    const w = (id === 'wall' ? WALL * 2 : 9 * u);
+    rrect('#000', x - w / 2 - 0.4, y + 5 * u, w + 0.8, 1.8 * u, 0.8 * u);
+    rrect('#ffd23f', x - w / 2, y + 5.3 * u, w * g.hp / g.maxHp, 1.2 * u, 0.6 * u);
+  }
+}
+
 function draw() {
   if (!floorCv) return;
   const fy = fTop(), fh = ROWS * CELL, m = mid();
-  ctx.drawImage(floorCv, 0, fy, COLS * CELL, fh);
-  ctx.fillStyle = '#222'; ctx.fillRect(0, fy - 1, W, 1); ctx.fillRect(0, fy + fh, W, 1);
-  ctx.fillStyle = '#333'; for (let x = 0; x < W; x += 6) ctx.fillRect(x, Math.round(m), 3, 1);
+  ctx.imageSmoothingEnabled = false;
+  ctx.drawImage(floorCv, 0, fy, W, fh);
+  for (let x = 0; x < W; x += 8) box('rgba(255,255,255,0.18)', x, m - 0.4, 4, 0.8);   // halfway line
   if (state === 'menu') return;
   // coverage tug-of-war bar under the HUD
-  const total = COLS * ROWS, wb = Math.round(W * counts[0] / total), wr = Math.round(W * counts[1] / total);
-  ctx.fillStyle = SIDE[0].shirt; ctx.fillRect(0, fy - 5, wb, 3);
-  ctx.fillStyle = SIDE[1].shirt; ctx.fillRect(W - wr, fy - 5, wr, 3);
-  // your half glows faintly while a gadget is selected
-  if (selected >= 0) { ctx.fillStyle = 'rgba(63,208,255,0.07)'; ctx.fillRect(0, Math.round(m) + 4, W, fy + fh - m - 4); }
+  const total = COLS * ROWS, wb = W * counts[0] / total, wr = W * counts[1] / total;
+  rrect('#1a1a1f', 2, fy - 7, W - 4, 4, 2);
+  if (wb > 1) rrect(SIDE[0].mid, 2, fy - 7, wb, 4, 2);
+  if (wr > 1) rrect(SIDE[1].mid, W - 2 - wr, fy - 7, wr, 4, 2);
+  // your half glows faintly while you can place
+  if (clock <= 0 && selected >= 0) box('rgba(63,182,232,0.08)', 0, m + 5 * U, W, fy + fh - m - 5 * U);
 
   for (const b of beams) {
-    ctx.fillStyle = b.t > 0.12 ? '#ffffff' : SIDE[b.side].shirt;
-    const ya = Math.round(Math.min(b.y0, b.y1)), yb = Math.round(Math.max(b.y0, b.y1));
-    ctx.fillRect(Math.round(b.x), ya, 1, yb - ya);
+    const ya = Math.min(b.y0, b.y1), yb = Math.max(b.y0, b.y1);
+    ctx.globalAlpha = Math.min(1, b.t / 0.15);
+    box(SIDE[b.side].mid, b.x - 1.6 * U, ya, 3.2 * U, yb - ya);
+    box('#fff', b.x - 0.5 * U, ya, 1 * U, yb - ya);
+    ctx.globalAlpha = 1;
   }
-  for (const g of gadgets) {
-    const x = Math.round(g.x), y = Math.round(g.y);
-    if (g.kind === 'wall') {
-      ctx.fillStyle = SIDE[g.side].shirt; ctx.fillRect(x - WALL, y - 2, WALL * 2, 4);
-      ctx.fillStyle = '#000'; for (let i = 0; i < WALL * 2; i += 5) ctx.fillRect(x - WALL + i, y - (i % 10 ? 0 : 2), 1, 2);
-    } else ctx.drawImage(SPR[g.side][g.kind], x - 3, y - 3);
-    if (g.hp < g.maxHp) {
-      const w = g.kind === 'wall' ? WALL * 2 : 7;
-      ctx.fillStyle = '#333'; ctx.fillRect(x - (w >> 1), y + 4, w, 1);
-      ctx.fillStyle = '#ffd23f'; ctx.fillRect(x - (w >> 1), y + 4, Math.ceil(w * g.hp / g.maxHp), 1);
-    }
+  // draw back to front so nearer things overlap
+  const list = gadgets.slice().sort((a, b) => a.y - b.y);
+  for (const g of list) drawGadget(g.kind, g.side, g.x, g.y, U, g);
+  for (const s of shots) {
+    const c = SIDE[s.side];
+    if (s.lob) {
+      const h = Math.sin(Math.PI * (1 - s.left / s.tot)) * 14 * U;
+      ell('rgba(0,0,0,0.5)', s.x, s.y, 1.8 * U, 0.8 * U);
+      ell(c.lo, s.x, s.y - h + 0.4 * U, 2 * U, 2 * U);
+      ell(c.hi, s.x - 0.3 * U, s.y - h, 1.6 * U, 1.6 * U);
+    } else ell(c.hi, s.x, s.y, 1.1 * U, 1.1 * U);
   }
-  for (const s of shots) { ctx.fillStyle = SIDE[s.side].shirt; ctx.fillRect(Math.round(s.x), Math.round(s.y), s.r > 2 * U ? 2 : 1, s.r > 2 * U ? 2 : 1); }
 
-  // gadget bar
-  const by = barY();
+  // gadget bar with the one shared clock
+  const by = barY(), bh = BAR - 3;
+  rrect('#141418', 2, by, W - 4, bh, 4);
+  const ready = clock <= 0;
+  rrect('#26262c', 6, by + 3, W - 12, 3, 1.5);
+  rrect(ready ? '#ffd23f' : '#3fb6e8', 6, by + 3, (W - 12) * (ready ? 1 : 1 - clock / T.clock), 3, 1.5);
   for (let i = 0; i < 5; i++) {
-    const k = KINDS[i], x = i * SLOT, c = x + SLOT / 2, locked = i >= unlocked;
-    ctx.fillStyle = i === selected ? '#ffd23f' : '#222'; ctx.fillRect(x + 1, by + 1, SLOT - 2, BAR - 2);
-    ctx.fillStyle = '#0a0a0a'; ctx.fillRect(x + 2, by + 2, SLOT - 4, BAR - 4);
+    const k = KINDS[i], x = i * SLOT, cx = x + SLOT / 2, locked = i >= unlocked, sy = by + 9;
+    rrect(i === selected && !locked ? '#ffd23f' : '#2a2a31', x + 4, sy, SLOT - 8, bh - 12, 4);
+    rrect('#0e0e12', x + 5.5, sy + 1.5, SLOT - 11, bh - 15, 3);
+    drawGadget(k.id, 0, cx, sy + bh * 0.36, U * 0.8, null);
+    textS(k.label, cx, sy + bh - 26, 1, locked ? '#555' : ready ? '#eee' : '#888');
     if (locked) {
-      const s = Math.ceil(k.unlock - t) + 'S';
-      textS(k.label, c, by + 8, 1, '#333');
-      textS(s, c, by + 20, 1, '#555');
-      continue;
-    }
-    ctx.drawImage(SPR[0][k.id], Math.round(c - 3), by + 7);
-    textS(k.label, c, by + 21, 1, cds[i] > 0 ? '#444' : '#ccc');
-    if (cds[i] > 0) { ctx.fillStyle = '#ffd23f'; ctx.fillRect(x + 3, by + BAR - 5, Math.round((SLOT - 6) * (1 - cds[i] / k.cd)), 1); }
+      rrect('rgba(0,0,0,0.72)', x + 5.5, sy + 1.5, SLOT - 11, bh - 15, 3);
+      textS(Math.ceil(k.unlock - t) + 's', cx, sy + bh * 0.28, 1.3, '#aaa');
+    } else if (!ready) rrect('rgba(0,0,0,0.45)', x + 5.5, sy + 1.5, SLOT - 11, bh - 15, 3);
   }
 }
 
@@ -376,7 +464,7 @@ PX.setup({
     PX.hud('hLv', level);
     PX.hud('hTime', Math.max(0, Math.ceil(timeLeft)));
     PX.hud('hScore', score + counts[0]);
-    PX.hud('hSub', 'YOU ' + pct(0) + '% - ' + rivalName() + ' ' + pct(1) + '%');
+    PX.hud('hSub', 'YOU ' + pct(0) + '% - ' + rivalName() + ' ' + pct(1) + '%' + (clock > 0 ? ' - NEXT IN ' + Math.ceil(clock) : ' - READY'));
   },
   draw,
   substeps: 2,
@@ -386,19 +474,14 @@ PX.setup({
 // ---------- input: tap a gadget, then tap your half ----------
 function selectSlot(i) {
   if (state !== 'play' || i < 0 || i > 4) return;
-  if (i >= unlocked) { say('LOCKED ' + Math.ceil(KINDS[i].unlock - t) + 'S', i * SLOT + SLOT / 2, barY() - 8, '#888'); return; }
-  if (cds[i] > 0) { say('RELOADING', i * SLOT + SLOT / 2, barY() - 8, '#888'); return; }
-  selected = selected === i ? -1 : i;
+  if (i >= unlocked) { say('UNLOCKS IN ' + Math.ceil(KINDS[i].unlock - t) + 's', i * SLOT + SLOT / 2, barY() - 8 * U, '#aaa'); return; }
+  selected = i;      // you can pick while the clock runs, then place when it is ready
 }
 function tryPlace(x, y) {
-  if (selected < 0) { say('PICK A GADGET', W / 2, barY() - 10, '#aaa'); return; }
-  if (cds[selected] > 0) return;
-  if (!onMySide(0, y)) { say('YOUR HALF ONLY', x, y - 6, '#ff4d4d'); return; }
-  if (place(0, selected, x, y)) {
-    // keep the newest ready gadget selected so a quick second tap works
-    selected = -1;
-    for (let j = unlocked - 1; j >= 0; j--) if (cds[j] <= 0) { selected = j; break; }
-  }
+  if (selected < 0) { say('PICK A GADGET', W / 2, barY() - 10 * U, '#aaa'); return; }
+  if (clock > 0) { say('WAIT ' + Math.ceil(clock) + 's', x, y - 8 * U, '#aaa'); return; }
+  if (!onMySide(0, y)) { say('YOUR HALF ONLY', x, y - 8 * U, '#ff6b5f'); return; }
+  place(0, selected, x, y);
 }
 window.addEventListener('pointerdown', e => {
   if (state !== 'play' || (e.target.closest && e.target.closest('button'))) return;
@@ -423,7 +506,7 @@ PX.fit();
 showMenu();
 window.GAME = {
   get state() { return state; }, get level() { return level; }, get score() { return score; },
-  get unlocked() { return unlocked; }, get cds() { return cds; }, get gadgets() { return gadgets; },
+  get unlocked() { return unlocked; }, get clock() { return clock; }, get gadgets() { return gadgets; },
   get mid() { return mid(); }, get bot() { return fBot(); }, pct,
   place: (i, x, y) => { selected = i; tryPlace(x, y); }, start, startRound,
 };

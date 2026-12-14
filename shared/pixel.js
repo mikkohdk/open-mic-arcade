@@ -51,8 +51,16 @@ window.PX = (() => {
     'V':F('101 101 101 101 010'), 'W':F('101 101 101 111 101'), 'X':F('101 101 010 101 101'),
     'Y':F('101 101 010 010 010'), 'Z':F('111 001 010 100 111'),
   };
+  // <html data-hd="1">: draw at the screen's full resolution with a clean font instead of the pixel font
+  const HD = document.documentElement.dataset.hd === '1';
   function text(str, cx, y, sc, col) {
     str = String(str);
+    if (HD) {
+      ctx.fillStyle = col; ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.font = 'bold ' + (5 * sc * U).toFixed(1) + 'px ui-rounded, system-ui, -apple-system, sans-serif';
+      ctx.fillText(str, cx, y);
+      return;
+    }
     let x = Math.round(cx - (str.length * 4 * sc - sc) / 2);
     ctx.fillStyle = col;
     for (const ch of str) {
@@ -69,10 +77,15 @@ window.PX = (() => {
   function fit() {
     const iw = window.innerWidth, ih = window.innerHeight;
     H = Math.max(Math.round(300 * U), Math.min(Math.round(420 * U), Math.round(W * ih / iw)));
-    cv.width = W; cv.height = H;
     const s = Math.min(iw / W, ih / H);
     cv.style.width = Math.floor(W * s) + 'px';
     cv.style.height = Math.floor(H * s) + 'px';
+    if (HD) {                      // backing store in device pixels, game still draws in W x H units
+      const k = s * Math.min(window.devicePixelRatio || 1, 3);
+      cv.width = Math.round(W * k); cv.height = Math.round(H * k);
+      ctx.setTransform(k, 0, 0, k, 0, 0);
+      cv.style.imageRendering = 'auto';
+    } else { cv.width = W; cv.height = H; }
     ctx.imageSmoothingEnabled = false;
     if (onResize) onResize();
     redraw();
@@ -209,6 +222,6 @@ window.PX = (() => {
     W, get H() { return H; }, cv, ctx, $, PAL, HEART,
     rnd, ri, clamp, pick, sprite, text, textS, fit, toCanvas,
     pop, burst, fall, kick, clearFx, setup, run, halt, redraw,
-    get running() { return running; }, load, save, hs, show, banner, hud, onHidden,
+    get running() { return running; }, HD, load, save, hs, show, banner, hud, onHidden,
   };
 })();
