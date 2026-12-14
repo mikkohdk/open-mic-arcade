@@ -2,12 +2,12 @@
 // Network first: when online, every page load fetches fresh files (bypassing the browser's HTTP cache) and
 // stores them; when offline or the network is slow (3 s), the cached copy is served, so airplane mode works.
 // Bump CACHE (and VERSION in shared/pixel.js) whenever a file is added, renamed or changed.
-const CACHE = 'oma-v3';
+const CACHE = 'oma-v4';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './icon-180.png', './icon-512.png',
   './shared/arcade.css', './shared/pixel.js',
   './games/rush/index.html', './games/train/index.html', './games/holdout/index.html',
-  './games/breakout/index.html', './games/pinball/index.html',
+  './games/breakout/index.html', './games/pinball/index.html', './games/flyers/index.html',
 ];
 
 self.addEventListener('install', e => {

@@ -9,8 +9,9 @@ Four pixel-art games set in the world of open-mic comedy. One web app that insta
 | **Heckler Hold-Out** | Pick a comedian in the bottom bar, then tap a square to place them. Hosts earn laughs, Punsters and Roasters fire, Doormen block. |
 | **Stage Breakout** | Drag anywhere on the stage under the paddle to run the comedian and mic stand, tap to launch. Level 1 is one-hit boxes with room to bounce in the back row. Break the BOO wall, catch power-ups (W wide, M multi, S slow, L life), dodge tomatoes. |
 | **Comedy Club Pinball** | Hold the left or right half of the screen to flip, tap to launch. Mic bumpers, three brick walls, the drink target, M-I-C lanes (multiplier) and the green room each get a one-liner. |
+| **Flyer Wars** | Pick a gadget in the bottom bar, then tap your half of the room to place it. New gadgets unlock as the 60 s clock runs: Confetti Cannon, Wall of Protection, Pun Blaster, Spotlight Laser, Flyer Drone. Cover more floor than your rival to get the gig. |
 
-On a PC: arrow keys or A/D, P to pause. Space launches in Breakout and Pinball (Z/M or arrows flip), and keys 1-4 pick comedians in Hold-Out.
+On a PC: arrow keys or A/D, P to pause. Space launches in Breakout and Pinball (Z/M or arrows flip), keys 1-4 pick comedians in Hold-Out, and keys 1-5 pick gadgets in Flyer Wars.
 
 ## Install on iPhone (before the flight)
 1. Open the site in **Safari**.
@@ -32,7 +33,7 @@ update 20 times per second. Nothing runs on menus or the pause screen, or when t
 |---|---|
 | `index.html` | arcade picker screen |
 | `games/<name>/index.html` | one game each |
-| `shared/pixel.js`, `shared/arcade.css` | shared engine (font, sprites, loop, effects, high scores) used by Train, Hold-Out, Breakout and Pinball |
+| `shared/pixel.js`, `shared/arcade.css` | shared engine (font, sprites, loop, effects, high scores) used by Train, Hold-Out, Breakout, Pinball and Flyer Wars |
 | `sw.js` | offline cache. network first, cache when offline. **Bump `CACHE` and `VERSION` (picker) after every change**; the version shows at the bottom of the picker |
 | `manifest.webmanifest`, `icon-*.png` | home-screen app settings and icon |
 
