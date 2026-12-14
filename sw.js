@@ -1,7 +1,7 @@
 // Offline cache for Open Mic Arcade.
 // Network first: when online, every page load fetches fresh files (bypassing the browser's HTTP cache) and
 // stores them; when offline or the network is slow (3 s), the cached copy is served, so airplane mode works.
-// Bump CACHE (and VERSION in shared/pixel.js) whenever a file is added, renamed or changed.
+// Bump CACHE (and VERSION in index.html) whenever a file is added, renamed or changed.
 const CACHE = 'oma-v4';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './icon-180.png', './icon-512.png',
