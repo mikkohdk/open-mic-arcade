@@ -10,21 +10,7 @@
 <title>Sushi Pier</title>
 <link rel="stylesheet" href="../../shared/arcade.css">
 <style>
-  #zones{position:fixed;left:0;right:0;bottom:0;display:none;gap:6px;padding:6px 8px calc(env(safe-area-inset-bottom) + 8px);background:#08080b}
-  #zones.on{display:flex}
-  #zones button{flex:1;font:inherit;font-size:15px;color:#ddd;background:#1b1b22;border:2px solid #2c2c36;padding:10px 0;position:relative;letter-spacing:1px}
-  #zones button.can::after{content:'!';position:absolute;top:-8px;right:6px;background:#ffd23f;color:#000;width:18px;height:18px;border-radius:9px;font-size:13px;line-height:18px}
-  #sheet{position:fixed;left:0;right:0;bottom:0;display:none;background:#0d0d12;border-top:2px solid #2c2c36;
-    padding:12px 12px calc(env(safe-area-inset-bottom) + 12px);z-index:5}
-  #sheet.on{display:block}
-  #sheet .hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
-  #sheet .hd b{color:#ffd23f;font-size:17px;letter-spacing:2px}
-  #sheet .x{font:inherit;color:#aaa;background:#1b1b22;border:2px solid #2c2c36;width:44px;height:36px}
-  .up{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #1d1d24}
-  .up .nm{flex:1;font-size:14px;color:#ddd;line-height:1.3}
-  .up .nm i{display:block;font-style:normal;color:#777;font-size:12px}
-  .up button{font:inherit;font-size:14px;min-width:96px;padding:10px 6px;border:0;background:#ffd23f;color:#000;box-shadow:0 3px 0 #7a6000}
-  .up button:disabled{background:#26262e;color:#666;box-shadow:0 3px 0 #111}
+  #joy{display:none}
 </style>
 </head>
 <body>
@@ -38,12 +24,10 @@
   <button id="pauseBtn" aria-label="Pause">II</button>
 </div>
 <div id="banner"></div>
-<div id="zones"><button data-z="pier">PIER</button><button data-z="kitchen">KITCHEN</button><button data-z="shop">SHOP</button></div>
-<div id="sheet"><div class="hd"><b id="shTitle"></b><button class="x" id="shClose">X</button></div><div id="shList"></div></div>
 
 <div class="ov on" id="menu">
   <h1>SUSHI<br>PIER</h1>
-  <p>Fishers catch fish. Chefs turn fish into sushi. Customers buy sushi. Spend the money on more fishers, chefs, faster belts and fancier recipes. Tap the pier, kitchen or shop and the big boss walks there and works: he fishes, cooks or sells, and that part of the business runs faster while he is there. The pier keeps earning (a bit slower) while you are away.</p>
+  <p>Fishers catch fish. Chefs turn fish into sushi. Customers buy sushi. Spend the money on more fishers, chefs, faster belts and fancier recipes. You are the big boss: press and drag anywhere to walk him around. Walk him onto a gold pad and stand there to buy it: a fisher, a chef, faster belts, new dishes, tills. Step off and back on to buy another. The pier keeps earning (a bit slower) while you are away.</p>
   <button class="b" id="btnPlay">OPEN THE PIER</button>
   <button class="b alt" id="btnReset">START OVER</button>
   <a class="b alt" href="../../index.html">ARCADE</a>
@@ -147,11 +131,13 @@ function fmt(n) {
 const money = n => '$' + fmt(n);
 
 // ---------- runtime ----------
-let state = 'menu', t = 0, sheetZone = null, saveT = 0, rateT = 0, rateAcc = 0, rate = 0;
+let state = 'menu', t = 0, saveT = 0, rateT = 0, rateAcc = 0, rate = 0;
 let fisherProg = [], chefProg = [], belt = [], beltT = 0, custT = 0, queue = [], leaving = [], tills = [], jumps = [];
-// the boss: you move him; he works wherever he stands and that zone runs faster
-const CS = 1.6, BS = 2.5, BOSS_SPEED = 150, BOSS_ZONE = 1.5, BOSS_WORK = 2;
-let boss = { x: 0, y: 0, zone: 'pier', tx: 0, f: 0.5, here: null, prog: 0, cooking: false, c: null, ct: 0, face: 1 };
+// the boss: you walk him around with a drag; standing on a pad buys it
+const CS = 1.6, BS = 2.5, BOSS_SPEED = 120, PAY_TIME = 0.7, JOY_R = 30;
+let boss = { x: 0, u: 0, face: 1, pad: null, pay: 0, used: null, walk: 0 };
+let joy = null;          // { ox, oy, dx, dy } while a finger is down
+const keys = {};
 
 function resetRuntime() {
   fisherProg = Array.from({ length: S.fishers }, () => Math.random());
@@ -159,8 +145,8 @@ function resetRuntime() {
   tills = Array.from({ length: S.cashiers }, () => ({ c: null, t: 0 }));
   belt = []; queue = []; leaving = []; jumps = []; beltT = 0; custT = 1;
   layout();
-  boss = { x: 232 * K, y: 0, zone: 'pier', tx: 232 * K, f: 0.5, here: null, prog: 0, cooking: false, c: null, ct: 0, face: 1 };
-  boss.y = bossTY();
+  boss = { x: W / 2, u: 0.08, face: 1, pad: null, pay: 0, used: null, walk: 0 };
+  joy = null;
 }
 
 // money per second the whole chain can do (used for offline earnings)
@@ -173,44 +159,49 @@ function chainRate() {
 
 // ---------- layout ----------
 // the layout was drawn for 300 units across; K stretches positions to the real width, sprites stay finer
-const K = W / 300, TOP = Math.round(58 * K), BOT = Math.round(48 * K);
+const K = W / 300, TOP = Math.round(58 * K), BOT = Math.round(8 * K);
 let L = {};
 function layout() {
   const H = PX.H, avail = H - TOP - BOT;
-  L.sea0 = TOP; L.sea1 = TOP + Math.round(avail * 0.33);
-  L.pierY = L.sea1 - 20;
-  L.kit0 = L.sea1 + 4; L.kit1 = L.kit0 + Math.round(avail * 0.32);
+  L.sea0 = TOP; L.sea1 = TOP + Math.round(avail * 0.34);
+  L.pierY = L.sea1 - 50;                    // the deck: fishers on its top edge, pads below them
+  L.kit0 = L.sea1 + 4; L.kit1 = L.kit0 + Math.round(avail * 0.31);
   L.shop0 = L.kit1 + 4; L.shop1 = H - BOT - 2;
   L.crateX = 258 * K;
   L.beltX = 262 * K;
   L.counterY = L.shop0 + Math.round((L.shop1 - L.shop0) * 0.38);
   L.queueY = L.counterY + 30;
+  L.walk0 = L.pierY + 14; L.walk1 = L.shop1 - 4;   // where the boss's feet can go
 }
 const fisherX = i => (22 + i * 27) * K;
 const chefPos = i => ({ x: (30 + (i % 3) * 62) * K, y: L.kit0 + (L.kit1 - L.kit0) * (0.34 + 0.4 * Math.floor(i / 3)) });
 const tillX = i => (196 + i * 30) * K;
 const qSpot = i => ({ x: (178 - i * 17) * K, y: L.queueY });   // the line forms left of the tills
-const tillPos = c => c.till === 'B' ? boss.x : tillX(c.till);    // 'B' = being served by the boss
-// where the boss stands in his zone: on the pier planks, anywhere in the kitchen, behind the shop counter
-function bossTY() {
-  if (boss.zone === 'pier') return L.pierY - 7 * BS + 1;
-  if (boss.zone === 'kitchen') return L.kit0 + 34 + boss.f * Math.max(0, L.kit1 - L.kit0 - 58);
-  return L.counterY - 18;
+const tillPos = c => tillX(c.till);
+const bossFY = () => L.walk0 + boss.u * (L.walk1 - L.walk0);      // the boss's feet
+// buying pads on the floor, one per upgrade
+const PW = 66, PH = 26;
+const PADS = [
+  { id: 'fisher', label: () => 'HIRE FISHER', at: () => ({ x: 52 * K, y: L.pierY + 33 }) },
+  { id: 'rod', label: () => 'RODS ' + (S.rodL + 1), at: () => ({ x: 132 * K, y: L.pierY + 33 }) },
+  { id: 'belt', label: () => 'BELT ' + (S.beltL + 1), at: () => ({ x: 212 * K, y: L.pierY + 33 }) },
+  { id: 'chef', label: () => 'HIRE CHEF', at: () => ({ x: W - 40, y: L.kit0 + (L.kit1 - L.kit0) * 0.46 }) },
+  { id: 'knife', label: () => 'KNIVES ' + (S.knifeL + 1), at: () => ({ x: W - 40, y: L.kit0 + (L.kit1 - L.kit0) * 0.67 }) },
+  { id: 'recipe', label: () => 'NEW DISH', at: () => ({ x: W - 40, y: L.kit0 + (L.kit1 - L.kit0) * 0.88 }) },
+  { id: 'cashier', label: () => 'NEW TILL', at: () => ({ x: W * 0.3, y: L.shop1 - PH / 2 - 8 }) },
+  { id: 'fame', label: () => 'FLYERS ' + (S.fameL + 1), at: () => ({ x: W * 0.7, y: L.shop1 - PH / 2 - 8 }) },
+];
+const upg = id => UPG.find(u => u.id === id);
+function padUnder() {
+  const fy = bossFY();
+  return PADS.find(pd => { const a = pd.at(); return Math.abs(boss.x - a.x) < PW / 2 && Math.abs(fy - a.y) < PH / 2 + 2; }) || null;
 }
 
 // ---------- update ----------
 function tick(dt) {
   t += dt;
-  // the boss walks to his spot; he only works once he gets there
-  const bty = bossTY(), ddx = boss.tx - boss.x, ddy = bty - boss.y, dd = Math.hypot(ddx, ddy), st = BOSS_SPEED * dt;
-  if (dd <= st) { boss.x = boss.tx; boss.y = bty; boss.here = boss.zone; }
-  else { boss.x += ddx / dd * st; boss.y += ddy / dd * st; boss.here = null; if (Math.abs(ddx) > 1) boss.face = Math.sign(ddx); }
-  if (boss.c && boss.zone !== 'shop') { boss.c.inTill = false; boss.c = null; }   // walked off mid-sale
-  const bp = boss.here === 'pier' ? BOSS_ZONE : 1, bk = boss.here === 'kitchen' ? BOSS_ZONE : 1, bs = boss.here === 'shop' ? BOSS_ZONE : 1;
-  if (boss.here === 'pier' && S.crate < T.crate) {
-    boss.prog += dt * BOSS_WORK / fishTime();
-    if (boss.prog >= 1) { boss.prog = 0; S.crate++; jumps.push({ x0: boss.x + 16 * BS, y0: L.pierY - 60, t: 0 }); }
-  }
+  walkBoss(dt);
+  const bp = 1, bk = 1, bs = 1;
 
   // fishers
   for (let i = 0; i < S.fishers; i++) {
@@ -232,14 +223,7 @@ function tick(dt) {
   belt = belt.filter(f => !f.done);
   // chefs
   const r = recipe();
-  let cooking = chefProg.filter(p => p >= 0).length + (boss.cooking ? 1 : 0);
-  if (boss.here === 'kitchen') {
-    if (!boss.cooking && S.bin > 0 && S.tray + (cooking + 1) * r.yield <= T.tray) { S.bin--; boss.cooking = true; boss.prog = 0; cooking++; }
-    if (boss.cooking) {
-      boss.prog += dt * BOSS_WORK / chefTime();
-      if (boss.prog >= 1) { boss.cooking = false; boss.prog = 0; S.tray += r.yield; burst(boss.x + 8 * BS, boss.y, '#ff9f6b', 6); }
-    }
-  }
+  let cooking = chefProg.filter(p => p >= 0).length;
   for (let i = 0; i < S.chefs; i++) {
     if (chefProg[i] < 0) { if (S.bin > 0 && S.tray + (cooking + 1) * r.yield <= T.tray) { S.bin--; chefProg[i] = 0; cooking++; } continue; }
     chefProg[i] += dt * bk / chefTime();
@@ -278,7 +262,7 @@ function tick(dt) {
     queue.splice(queue.indexOf(c), 1);
     return true;
   };
-  const slots = S.cashiers + (boss.here === 'shop' ? 1 : 0);
+  const slots = S.cashiers;
   for (let i = 0; i < S.cashiers; i++) {
     const till = tills[i];
     if (!till.c) {
@@ -290,13 +274,6 @@ function tick(dt) {
     till.t += dt * bs;
     if (till.t >= T.serve) { sell(till.c); till.c = null; }
   }
-  if (boss.here === 'shop') {
-    if (!boss.c) { const c = nextCustomer(slots); if (c) { boss.c = c; c.inTill = true; c.till = 'B'; boss.ct = 0; } }
-    else if (Math.abs(boss.c.x - boss.x) <= 2) {
-      boss.ct += dt * BOSS_WORK;
-      if (boss.ct >= T.serve) { sell(boss.c); boss.c = null; boss.ct = 0; }
-    }
-  }
   for (const c of leaving) { c.x += 55 * dt; c.dy += (c.happy ? 0 : 14) * dt; }   // angry ones storm off downwards
   leaving = leaving.filter(c => c.x < W + 20);
 
@@ -305,7 +282,34 @@ function tick(dt) {
   rateT += dt;
   if (rateT >= 5) { rate = rateAcc / rateT; rateAcc = 0; rateT = 0; }
   saveT += dt;
-  if (saveT >= 5) { saveT = 0; persist(); refreshZones(); }
+  if (saveT >= 5) { saveT = 0; persist(); }
+}
+// the boss moves only while you hold a drag (or arrow keys); on a pad he pays, then it is bought
+function walkBoss(dt) {
+  let vx = 0, vy = 0;
+  if (joy) {
+    const len = Math.hypot(joy.dx, joy.dy);
+    if (len > 3) { const sp = Math.min(1, len / JOY_R); vx = joy.dx / len * sp; vy = joy.dy / len * sp; }
+  }
+  vx += (keys.ArrowRight || keys.d ? 1 : 0) - (keys.ArrowLeft || keys.a ? 1 : 0);
+  vy += (keys.ArrowDown || keys.s ? 1 : 0) - (keys.ArrowUp || keys.w ? 1 : 0);
+  const vl = Math.hypot(vx, vy);
+  if (vl > 1) { vx /= vl; vy /= vl; }
+  const span = Math.max(1, L.walk1 - L.walk0);
+  boss.x = clamp(boss.x + vx * BOSS_SPEED * dt, 14, W - 14);
+  boss.u = clamp(boss.u + vy * BOSS_SPEED * dt / span, 0, 1);
+  boss.walk = vl > 0.05 ? boss.walk + dt * (6 + 8 * Math.min(1, vl)) : 0;
+  if (Math.abs(vx) > 0.05) boss.face = Math.sign(vx);
+  // pads
+  const pd = padUnder();
+  if (!pd) { boss.pad = null; boss.pay = 0; boss.used = null; return; }
+  if (pd !== boss.pad) { boss.pad = pd; boss.pay = 0; }
+  if (boss.used === pd.id) return;                         // already bought on this visit: step off and back on
+  const u = upg(pd.id);
+  if (u.max()) { boss.used = pd.id; say('MAXED OUT', boss.x, bossFY() - 20 * BS, '#9fb3c8'); return; }
+  if (S.money < u.cost()) { boss.pay = 0; return; }
+  boss.pay += dt / PAY_TIME;
+  if (boss.pay >= 1) { buy(pd.id); boss.pay = 0; boss.used = pd.id; burst(boss.x, bossFY() - 10, '#ffd23f', 10); }
 }
 const say = (msg, x, y, col) => pop(msg, clamp(x, msg.length * 3 + 4, W - msg.length * 3 - 4), y, col);
 
@@ -362,47 +366,41 @@ function person(px0, py0, shirt, hat, bob, sc) {
   }
   ctx.restore();
 }
-// the boss, with whatever he is doing
+// buying pads: gold when you can afford them
+function drawPads() {
+  for (const pd of PADS) {
+    const a = pd.at(), u = upg(pd.id), max = u.max(), c = u.cost(), can = !max && S.money >= c;
+    const x = a.x - PW / 2, y = a.y - PH / 2, on = boss.pad === pd;
+    ell('rgba(0,0,0,0.35)', a.x, a.y + PH / 2, PW / 2, 3);
+    rrect(can ? (on ? '#ffd23f' : '#c9a227') : '#3a3a46', x - 2, y - 2, PW + 4, PH + 4, 6);
+    rrect(can ? '#2a2410' : '#1a1a22', x, y, PW, PH, 5);
+    if (on && boss.pay > 0) rrect('rgba(255,210,63,0.45)', x, y, PW * Math.min(1, boss.pay), PH, 5);
+    if (can && !on) rrect('rgba(255,210,63,' + (0.08 + 0.08 * Math.sin(t * 5)).toFixed(3) + ')', x, y, PW, PH, 5);
+    textS(max ? 'DONE' : pd.label(), a.x, y + 3, 0.72, can ? '#ffe27a' : '#8a8a99');
+    textS(max ? 'MAX' : money(c), a.x, y + 14, 0.72, can ? '#fff' : '#666');
+  }
+}
+// the boss
 function drawBoss() {
-  const b = boss, wk = b.here;
-  if (!wk) {                                                        // walking: a ring where he is heading
-    const ty = bossTY() + 7 * BS;
-    ctx.strokeStyle = 'rgba(255,210,63,0.7)'; ctx.lineWidth = 1.5;
-    ctx.beginPath(); ctx.ellipse(b.tx, ty, 10 + Math.sin(t * 8) * 2, 4, 0, 0, Math.PI * 2); ctx.stroke();
+  const fy = bossFY(), y = fy - 7 * BS, bob = boss.walk ? -Math.abs(Math.sin(boss.walk)) * 1.4 : 0;
+  person(boss.x, y, '#b8322a', 'boss', bob, BS);
+  if (boss.pad && boss.used !== boss.pad.id) {
+    const u = upg(boss.pad.id);
+    if (!u.max() && S.money < u.cost()) textS('NEED ' + money(u.cost()), boss.x, y - 18 * BS - 4, 0.8, '#ff8a6b');
   }
-  const bob = !wk ? Math.abs(Math.sin(t * 10)) * -1.2 : wk === 'kitchen' && b.cooking ? Math.sin(t * 18) * 0.6 : 0;
-  if (wk === 'pier') {                                              // big rod out over the water
-    const x0 = b.x + 3 * BS, y0 = b.y - 4 * BS, x1 = b.x + 11 * BS, y1 = b.y - 16 * BS;
-    const bite = b.prog > 0.85, bx = b.x + 16 * BS, by = L.pierY - 58 + (bite ? Math.sin(t * 30) * 2 : Math.sin(t * 3) * 1);
-    ctx.strokeStyle = '#2a1a0a'; ctx.lineWidth = 2.4; ctx.beginPath(); ctx.moveTo(x0, y0); ctx.lineTo(x1, y1); ctx.stroke();
-    ctx.strokeStyle = 'rgba(220,230,240,0.6)'; ctx.lineWidth = 0.7; ctx.beginPath(); ctx.moveTo(x1, y1); ctx.lineTo(bx, by); ctx.stroke();
-    ell(bite ? '#ff4d4d' : '#ffd23f', bx, by, 2.4, 2.4);
-  }
-  person(b.x, b.y, '#b8322a', 'boss', bob, BS);
-  if (wk === 'kitchen') {                                           // his own cutting board
-    rrect('#c9a27a', b.x + 5 * BS, b.y - 3 * BS, 30, 9, 2);
-    if (b.cooking) {
-      if (b.prog < 0.6) fishShape(b.x + 5 * BS + 15, b.y - 3 * BS + 3, 1, false);
-      else for (let k = 0; k < recipe().yield; k++) sushiShape(b.x + 5 * BS + 6 + k * 9, b.y - 3 * BS + 4, 0.9, S.recipe);
-      const ka = Math.sin(t * 16) > 0;
-      box('#cfd8e0', b.x + 5 * BS + 3, b.y - 3 * BS - (ka ? 9 : 4), 1.6, 7);
-    }
-  }
-  // job and progress above his head
-  const top = b.y - 18 * BS, p = wk === 'pier' ? b.prog : wk === 'kitchen' ? (b.cooking ? b.prog : 0) : wk === 'shop' ? b.ct / T.serve : 0;
-  if (wk === 'shop') {                                              // behind the counter: a bar on the counter, like the tills
-    rrect('#222', b.x - 12, L.counterY + 3, 24, 2.6, 1); rrect('#ffd23f', b.x - 12, L.counterY + 3, 24 * clamp(p, 0, 1), 2.6, 1);
-    return;
-  }
-  textS(wk === 'pier' ? 'FISHING' : wk === 'kitchen' ? (b.cooking ? 'COOKING' : 'NO FISH') : 'BOSS',
-        b.x, top - 12, 0.8, wk === 'kitchen' && !b.cooking ? '#9fb3c8' : '#ffd23f');
-  if (wk) { rrect('#222', b.x - 14, top - 2, 28, 3, 1.5); rrect('#ffd23f', b.x - 14, top - 2, 28 * clamp(p, 0, 1), 3, 1.5); }
+}
+// the drag stick, where the finger went down
+function drawJoy() {
+  if (!joy) return;
+  ctx.strokeStyle = 'rgba(255,255,255,0.35)'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(joy.ox, joy.oy, JOY_R, 0, Math.PI * 2); ctx.stroke();
+  const len = Math.hypot(joy.dx, joy.dy), k = len > JOY_R ? JOY_R / len : 1;
+  ell('rgba(255,255,255,0.45)', joy.ox + joy.dx * k, joy.oy + joy.dy * k, 11, 11);
 }
 
 function draw() {
   const H = PX.H;
   layout();
-  if (boss.here) boss.y = bossTY();          // standing still: follow the layout if the screen size changed
   // --- sea ---
   const g = ctx.createLinearGradient(0, L.sea0, 0, L.sea1);
   g.addColorStop(0, '#041726'); g.addColorStop(1, '#0a3150');
@@ -412,14 +410,17 @@ function draw() {
     box('rgba(140,200,240,0.18)', x, y, 10 + (i % 4) * 3, 1);
   }
   textS('PIER', 20, L.sea0 + 4, 0.9, 'rgba(255,255,255,0.25)');
-  // pier: posts, planks
-  for (let x = 6; x < W; x += 34) { box('#2c1c10', x, L.pierY + 8, 4, L.sea1 - L.pierY - 6); }
-  box('#5a3b22', 0, L.pierY + 6, W, 8);
-  box('#8a6238', 0, L.pierY, W, 7);
-  for (let x = 0; x < W; x += 14) box('rgba(0,0,0,0.25)', x, L.pierY, 1, 7);
+  // pier: a wide deck of planks
+  box('#8a6238', 0, L.pierY, W, L.sea1 - L.pierY - 4);
+  for (let y = L.pierY + 8, r = 0; y < L.sea1 - 4; y += 8, r++) {
+    box('rgba(0,0,0,0.22)', 0, y, W, 1);
+    for (let x = (r % 2) * 20; x < W; x += 40) box('rgba(0,0,0,0.18)', x, y - 8, 1, 8);
+  }
+  box('#a77a48', 0, L.pierY, W, 2);
+  box('#5a3b22', 0, L.sea1 - 6, W, 4);
   // fishers with rods and bobbers
   for (let i = 0; i < S.fishers; i++) {
-    const x = fisherX(i), y = L.pierY - 7 * CS + 1, p = fisherProg[i] || 0, bite = p > 0.85;
+    const x = fisherX(i), y = L.pierY + 6 - 7 * CS, p = fisherProg[i] || 0, bite = p > 0.85;
     const bx = x - 9, byy = L.pierY - 52 - (i % 2) * 9 + (bite ? Math.sin(t * 30) * 1.5 : Math.sin(t * 3 + i) * 0.8);
     ctx.strokeStyle = '#3a2a1a'; ctx.lineWidth = 1.6; ctx.beginPath(); ctx.moveTo(x + 2 * CS, y - 4 * CS); ctx.lineTo(x - 4 * CS, y - 24 * CS); ctx.stroke();
     ctx.strokeStyle = 'rgba(220,230,240,0.5)'; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(x - 4 * CS, y - 24 * CS); ctx.lineTo(bx, byy); ctx.stroke();
@@ -433,14 +434,14 @@ function draw() {
     fishShape(x, y, 0.8, true);
   }
   // crate
-  rrect('#6b4a2b', L.crateX - 14, L.pierY - 14, 28, 16, 2);
-  box('#8a6238', L.crateX - 14, L.pierY - 14, 28, 4);
-  for (let k = 0; k < Math.min(S.crate, 6); k++) fishShape(L.crateX - 8 + (k % 3) * 8, L.pierY - 15 - Math.floor(k / 3) * 3, 0.55, k % 2);
-  textS(S.crate + '/' + T.crate, L.crateX, L.pierY + 3, 0.8, S.crate >= T.crate ? '#ff6b5f' : '#e8d3b0');
+  rrect('#6b4a2b', L.crateX - 14, L.pierY - 8, 28, 16, 2);
+  box('#a77a48', L.crateX - 14, L.pierY - 8, 28, 4);
+  for (let k = 0; k < Math.min(S.crate, 6); k++) fishShape(L.crateX - 8 + (k % 3) * 8, L.pierY - 9 - Math.floor(k / 3) * 3, 0.55, k % 2);
+  textS(S.crate + '/' + T.crate, L.crateX, L.pierY + 9, 0.8, S.crate >= T.crate ? '#ff6b5f' : '#e8d3b0');
   if (S.crate >= T.crate) textS('CRATE FULL: FASTER BELT OR MORE CHEFS', W / 2, L.sea0 + 18, 0.8, '#ffb35c');
 
   // --- belt from the crate down into the kitchen ---
-  const bTop = L.pierY + 4, bBot = L.kit0 + 30;
+  const bTop = L.pierY + 10, bBot = L.kit0 + 30;
   box('#1c1c22', L.beltX - 7, bTop, 14, bBot - bTop);
   box('#2a2a33', L.beltX - 5, bTop, 10, bBot - bTop);
   const shift = (t * 20 * beltRate()) % 6;
@@ -474,7 +475,6 @@ function draw() {
   // --- shop ---
   box('#0f1016', 0, L.shop0, W, L.shop1 - L.shop0);
   textS('SHOP', 20, L.shop0 + 4, 0.9, 'rgba(255,255,255,0.25)');
-  if (boss.y > L.kit1 - 10) drawBoss();                           // behind the counter when he is in the shop
   // display counter with sushi
   rrect('#2a2238', 8 * K, L.counterY - 10, 280 * K, 16, 3);
   rrect('rgba(160,220,255,0.12)', 10 * K, L.counterY - 18, 276 * K, 10, 2);
@@ -501,19 +501,16 @@ function draw() {
   }
   for (const c of leaving) person(c.x, L.queueY + c.dy, c.happy ? SHIRTS[c.look] : '#555', null, Math.sin(t * 14));
 
-  // the zone the boss works in glows a little
-  if (boss.here === 'pier') box('rgba(255,210,63,0.06)', 0, L.sea0, W, L.sea1 - L.sea0);
-  if (boss.here === 'kitchen') box('rgba(255,210,63,0.06)', 0, L.kit0, W, L.kit1 - L.kit0);
-  if (boss.here === 'shop') box('rgba(255,210,63,0.06)', 0, L.shop0, W, L.shop1 - L.shop0);
-  if (boss.y <= L.kit1 - 10) drawBoss();
+  drawPads();
+  drawBoss();
+  drawJoy();
 }
 
 // ---------- screens ----------
 function setState(s) {
   state = s;
   $('hud').classList.toggle('on', s === 'play' || s === 'pause');
-  $('zones').classList.toggle('on', s === 'play');
-  if (s !== 'play') closeSheet();
+  if (s !== 'play') joy = null;
   if (s === 'play') { PX.show(null); PX.run(); } else { PX.halt(); PX.show(s); PX.redraw(); }
 }
 function start() {
@@ -524,8 +521,8 @@ function start() {
   if (away > 60) {
     const got = chainRate() * away * T.offlineRate;
     if (got >= 1) { S.money += got; S.total += got; setTimeout(() => PX.banner('WHILE YOU WERE AWAY: +' + money(got)), 300); }
-  } else if (S.total === 0) PX.banner('TAP A SPOT: THE BOSS WORKS THERE');
-  persist(); refreshZones();
+  } else if (S.total === 0) PX.banner('DRAG TO WALK THE BOSS ONTO A GOLD PAD');
+  persist();
 }
 function showMenu() {
   if (state === 'play' || state === 'pause') persist();
@@ -533,41 +530,16 @@ function showMenu() {
   setState('menu');
 }
 
-// ---------- upgrade sheet ----------
-function openSheet(z) {
-  sheetZone = z;
-  $('shTitle').textContent = z.toUpperCase();
-  $('sheet').classList.add('on');
-  renderSheet();
-}
-function closeSheet() { sheetZone = null; $('sheet').classList.remove('on'); }
-function renderSheet() {
-  if (!sheetZone) return;
-  $('shList').innerHTML = UPG.filter(u => u.zone === sheetZone).map(u => {
-    const max = u.max(), c = u.cost();
-    return `<div class="up"><div class="nm">${u.name()}<i>${u.info()}</i></div>` +
-      `<button data-u="${u.id}" ${max || S.money < c ? 'disabled' : ''}>${max ? 'MAX' : money(c)}</button></div>`;
-  }).join('');
-}
+// ---------- buying ----------
 function buy(id) {
   const u = UPG.find(x => x.id === id);
   if (!u || u.max() || S.money < u.cost()) return false;
   S.money -= u.cost();
   u.buy();
   if (id !== 'recipe') PX.banner(pick(LINES[id]));
-  kick(1, 20); persist(); renderSheet(); refreshZones();
+  kick(1, 20); persist();
   return true;
 }
-function refreshZones() {
-  for (const b of document.querySelectorAll('#zones button')) {
-    const z = b.dataset.z;
-    b.classList.toggle('can', UPG.some(u => u.zone === z && !u.max() && S.money >= u.cost()));
-  }
-}
-$('shList').addEventListener('click', e => { const b = e.target.closest('button'); if (b) buy(b.dataset.u); });
-$('shClose').onclick = closeSheet;
-$('zones').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { if (sheetZone === b.dataset.z) closeSheet(); else openSheet(b.dataset.z); } });
-
 PX.setup({
   tick: dt => {
     if (state !== 'play') return;
@@ -575,30 +547,28 @@ PX.setup({
     PX.hud('hMoney', money(S.money));
     PX.hud('hRate', money(rate) + '/s');
     PX.hud('hSub', 'FISH ' + (S.crate + S.bin + belt.length) + ' - SUSHI ' + S.tray + ' - ' + recipe().name);
-    if (sheetZone && (t * 2 | 0) !== ((t - dt) * 2 | 0)) renderSheet();
   },
   draw,
   substeps: 2,
 });
 
-// ---------- input: tap a spot and the boss walks there to work ----------
+// ---------- input: press and drag anywhere to walk the boss ----------
 window.addEventListener('pointerdown', e => {
-  if (state !== 'play' || (e.target.closest && e.target.closest('button,#sheet,#zones'))) return;
-  if (sheetZone) { closeSheet(); return; }
-  layout();
+  if (state !== 'play' || (e.target.closest && e.target.closest('button'))) return;
   const p = PX.toCanvas(e);
-  const z = p.y < L.sea1 ? 'pier' : p.y < L.kit1 ? 'kitchen' : p.y < L.shop1 ? 'shop' : null;
-  if (!z) return;
-  goTo(z, p.x, p.y);
-  burst(p.x, p.y, '#ffd23f', 4);
+  joy = { id: e.pointerId, ox: p.x, oy: p.y, dx: 0, dy: 0 };
 });
-function goTo(z, x, y) {
-  boss.zone = z;
-  if (boss.c && z !== 'shop') { boss.c.inTill = false; boss.c = null; }   // leaving the shop: the customer waits for a till
-  boss.tx = clamp(x, 16 * K, W - 16 * K);
-  if (z === 'kitchen') boss.f = clamp((y - L.kit0 - 34) / Math.max(1, L.kit1 - L.kit0 - 58), 0, 1);
-}
+window.addEventListener('pointermove', e => {
+  if (!joy || e.pointerId !== joy.id) return;
+  const p = PX.toCanvas(e);
+  joy.dx = p.x - joy.ox; joy.dy = p.y - joy.oy;
+});
+const joyEnd = e => { if (joy && e.pointerId === joy.id) joy = null; };
+window.addEventListener('pointerup', joyEnd);
+window.addEventListener('pointercancel', joyEnd);
+window.addEventListener('keyup', e => { keys[e.key] = false; });
 window.addEventListener('keydown', e => {
+  keys[e.key] = true;
   if (e.key === 'p' || e.key === 'Escape') { if (state === 'play') setState('pause'); else if (state === 'pause') setState('play'); }
 });
 PX.onHidden(() => { if (state === 'play') { persist(); setState('pause'); } });
@@ -619,7 +589,8 @@ showMenu();
 window.GAME = {
   get state() { return state; }, get S() { return S; }, get rate() { return rate; },
   upgrades: () => UPG.map(u => ({ id: u.id, cost: u.cost(), max: u.max() })), buy, start, chainRate,
-  get boss() { return boss; }, goTo, layout: () => (layout(), L),
+  get boss() { return boss; }, layout: () => (layout(), L), PADS, padUnder,
+  stick: (dx, dy) => { joy = dx === null ? null : { id: -1, ox: 0, oy: 0, dx, dy }; },
 };
 })();
 </script>
