@@ -11,6 +11,7 @@ Four pixel-art games set in the world of open-mic comedy. One web app that insta
 | **Comedy Club Pinball** | Hold the left or right half of the screen to flip, tap to launch. Mic bumpers, three brick walls, the drink target, M-I-C lanes (multiplier) and the green room each get a one-liner. |
 | **Flyer Wars** | One shared clock: every 4 s you may place ONE gadget, so choose. Pick it in the bottom bar, then tap your half of the room. New gadgets unlock during the 60 s round: Confetti Cannon, Wall of Protection, Pun Blaster, Spotlight Laser, Flyer Drone. Cover more floor than your rival to get the gig. Drawn at full screen resolution in a flat-shaded low-poly style. |
 | **Sushi Pier** | Idle tycoon: fishers catch fish, a belt carries them to the kitchen, chefs make sushi, customers buy it at the tills. Spend the money in the PIER / KITCHEN / SHOP menus on fishers, rods, belt, chefs, knives, new recipes, tills and flyers. Tap a zone to speed it up. Saves itself and earns at half speed for up to 2 h while closed. |
+| **Exit Stage Left** | Arrow-escape puzzle. Tap an arrow and it slides out the way its head points, if nothing is in the way; a bump costs one of 3 lives. Every level is generated so it can always be solved, and bigger levels build longer chains. Level 5 is the KEY ARROW showcase. Hint and Restart in the top bar. White board, its own look. |
 | **Haitariukko** | Pass-and-play drawing for 2+ players on one phone. Each player draws one part of a figure (3, 4, 6 or 9 folds) seeing only the guide lines of the previous part; the paper unfolds at the end. Smooth drawing, not pixel art. |
 
 On a PC: arrow keys or A/D, P to pause. Space launches in Breakout and Pinball (Z/M or arrows flip), keys 1-4 pick comedians in Hold-Out, and keys 1-5 pick gadgets in Flyer Wars.
@@ -40,4 +41,4 @@ update 20 times per second. Nothing runs on menus or the pause screen, or when t
 | `manifest.webmanifest`, `icon-*.png` | home-screen app settings and icon |
 
 Each game has a `T` object at the top of its script with the difficulty settings.
-Rush and Haitariukko are self-contained and don't use the shared engine. Haitariukko's Carnival caricature button only works inside claude.ai, so it stays hidden here.
+Rush, Haitariukko and Exit Stage Left are self-contained and don't use the shared engine. Haitariukko's Carnival caricature button only works inside claude.ai, so it stays hidden here.

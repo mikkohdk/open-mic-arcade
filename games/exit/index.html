@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="icon" href="../../icon-180.png">
+<title>Exit Stage Left</title>
+</head>
+<body>
+<style>
+  html,body{margin:0;height:100%;background:#fff;color:#2b2b2b;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
+    overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
+  #top{position:fixed;left:0;right:0;top:0;display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 8px) 12px 6px}
+  #lv{font-weight:800;font-size:17px;letter-spacing:.5px}
+  #left{color:#999;font-size:13px}
+  #lives{flex:1;color:#e0464b;font-size:19px;letter-spacing:3px;text-align:center}
+  .tb{font:600 14px system-ui,-apple-system,sans-serif;color:#333;background:#fff;border:1.5px solid #d6d6d6;border-radius:10px;padding:8px 10px}
+  .tb:active{background:#f2f2f2}
+  #cv{position:fixed;left:0;right:0;bottom:0;display:block}
+  #toast{position:fixed;left:0;right:0;bottom:calc(env(safe-area-inset-bottom) + 14px);text-align:center;font-weight:800;font-size:15px;color:#B04AE0;opacity:0;transition:opacity .3s;pointer-events:none;padding:0 16px}
+  #toast.on{opacity:1}
+  .ov{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;gap:12px;
+    background:rgba(255,255,255,.95);text-align:center;padding:24px}
+  .ov.on{display:flex}
+  .ov h1{margin:0 0 6px;font-size:36px;line-height:1.05;letter-spacing:1px}
+  .ov h1 span,.ov h2.p{color:#B04AE0}
+  .ov h2{margin:0;font-size:28px}
+  .ov p{margin:0 0 6px;max-width:320px;color:#555;line-height:1.45;font-size:15px}
+  .bt{display:inline-block;box-sizing:border-box;min-width:230px;padding:14px 24px;border:0;border-radius:14px;
+    font:700 17px system-ui,-apple-system,sans-serif;background:#2b2b2b;color:#fff;text-decoration:none}
+  .bt.alt{background:#eee;color:#333}
+  .bt:active{transform:translateY(2px)}
+  .small{color:#999;font-size:13px}
+  svg.logo{width:120px;height:120px}
+</style>
+<div id="top">
+  <span id="lv">LEVEL 1</span><span id="left"></span><span id="lives"></span>
+  <button class="tb" id="hintBtn">Hint</button><button class="tb" id="restartBtn">Restart</button><button class="tb" id="menuBtn" aria-label="Menu">&#9776;</button>
+</div>
+<canvas id="cv"></canvas>
+<div id="toast"></div>
+
+<div class="ov on" id="menu">
+  <svg class="logo" viewBox="0 0 60 60" aria-hidden="true" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M50 12 V40 H14 V22" stroke="#B04AE0" stroke-width="3"/><path d="M14 22 l-5 0 l5 -6 l5 6 z" fill="#B04AE0"/>
+    <path d="M44 22 H26" stroke="#3a3a3a" stroke-width="2.5"/><path d="M22 22 l5 -4 v8 z" fill="#3a3a3a"/>
+    <path d="M40 31 H26" stroke="#3a3a3a" stroke-width="2.5"/><path d="M22 31 l5 -4 v8 z" fill="#3a3a3a"/>
+  </svg>
+  <h1>EXIT <span>STAGE</span><br>LEFT</h1>
+  <p>The stage is packed with performers who all want off. Tap one and it slides out the way its head points, if the way is clear. Bump into someone and you lose one of three lives. Clear the stage to win.</p>
+  <button class="bt" id="btnPlay">PLAY</button>
+  <button class="bt alt" id="btnFresh">START FROM LEVEL 1</button>
+  <a class="bt alt" href="../../index.html">ARCADE</a>
+  <div class="small" id="bestTxt"></div>
+</div>
+
+<div class="ov" id="win">
+  <h2 class="p">STAGE CLEARED</h2>
+  <p id="winMsg"></p>
+  <button class="bt" id="btnNext">NEXT LEVEL</button>
+  <button class="bt alt" id="btnWinMenu">MENU</button>
+</div>
+
+<div class="ov" id="lose">
+  <h2 style="color:#e0464b">BOOED OFF</h2>
+  <p id="loseMsg"></p>
+  <button class="bt" id="btnRetry">TRY AGAIN</button>
+  <button class="bt alt" id="btnLoseMenu">MENU</button>
+</div>
+
+<script id="core">
+// Exit Stage Left: rules, solver and level generator. No DOM in here, so it can be tested on its own.
+(function (root) {
+'use strict';
+const DIRS = [[0, -1], [1, 0], [0, 1], [-1, 0]];   // up, right, down, left
+
+// small seeded random generator, so a level number always gives the same board
+function rng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// ---------- board and rules ----------
+function makeBoard(cols, rows) { return { cols, rows, arrows: [], occ: new Int16Array(cols * rows).fill(-1) }; }
+const inside = (b, x, y) => x >= 0 && y >= 0 && x < b.cols && y < b.rows;
+const at = (b, x, y) => b.occ[y * b.cols + x];
+function headDir(cells) {
+  const a = cells[cells.length - 2], h = cells[cells.length - 1];
+  return [h[0] - a[0], h[1] - a[1]];
+}
+function addArrow(b, cells, key) {
+  const a = { id: b.arrows.length, cells, dir: headDir(cells), key: !!key, gone: false };
+  b.arrows.push(a);
+  for (const [x, y] of cells) b.occ[y * b.cols + x] = a.id;
+  return a;
+}
+function removeArrow(b, a) {
+  a.gone = true;
+  for (const [x, y] of a.cells) if (at(b, x, y) === a.id) b.occ[y * b.cols + x] = -1;
+}
+// cells in a straight line from the head to the board edge
+function exitCells(b, a) {
+  const out = [], [dx, dy] = a.dir;
+  let [x, y] = a.cells[a.cells.length - 1];
+  for (x += dx, y += dy; inside(b, x, y); x += dx, y += dy) out.push([x, y]);
+  return out;
+}
+// first arrow in the way: { steps: empty cells before it, id }, or null when the way out is clear
+function blocker(b, a) {
+  const ex = exitCells(b, a);
+  for (let i = 0; i < ex.length; i++) {
+    const o = at(b, ex[i][0], ex[i][1]);
+    if (o !== -1) return { steps: i, id: o };
+  }
+  return null;
+}
+const isFree = (b, a) => !a.gone && !blocker(b, a);
+
+function clone(b) {
+  return { cols: b.cols, rows: b.rows, occ: b.occ.slice(), arrows: b.arrows.map(a => ({ ...a })) };
+}
+// greedy solver: removing an arrow never blocks another, so taking any free arrow is always safe.
+// Returns the removal order, or null when the board is stuck.
+function solve(b) {
+  const B = clone(b), left = B.arrows.filter(a => !a.gone), order = [];
+  let moved = true;
+  while (left.length && moved) {
+    moved = false;
+    for (let i = 0; i < left.length; i++) {
+      if (!blocker(B, left[i])) { removeArrow(B, left[i]); order.push(left[i].id); left.splice(i, 1); i--; moved = true; }
+    }
+  }
+  return left.length ? null : order;
+}
+// dependency depth: rounds needed if every free arrow leaves at once each round
+function depth(b) {
+  const B = clone(b);
+  let left = B.arrows.filter(a => !a.gone), rounds = 0;
+  while (left.length) {
+    const free = left.filter(a => !blocker(B, a));
+    if (!free.length) return -1;
+    free.forEach(a => removeArrow(B, a));
+    left = left.filter(a => !a.gone);
+    rounds++;
+  }
+  return rounds;
+}
+
+// ---------- generator ----------
+// one random snake: a walk through empty cells that tends to bend, hook and curl
+function randomArrow(b, r, maxLen, turnP) {
+  let x, y, tries = 0;
+  do { x = Math.floor(r() * b.cols); y = Math.floor(r() * b.rows); } while (at(b, x, y) !== -1 && ++tries < 40);
+  if (at(b, x, y) !== -1) return null;
+  const len = 2 + Math.floor(r() * (maxLen - 1));
+  const cells = [[x, y]], own = new Set([y * b.cols + x]);
+  let d = Math.floor(r() * 4), curl = r() < 0.5 ? 1 : 3;
+  for (let i = 1; i < len; i++) {
+    const turn = r() < turnP;
+    if (turn && r() < 0.3) curl = 4 - curl;                       // mostly keep turning the same way: spirals and hooks
+    const order = turn ? [(d + curl) % 4, (d + 4 - curl) % 4, d] : [d, (d + curl) % 4, (d + 4 - curl) % 4];
+    let moved = false;
+    for (const nd of order) {
+      const nx = x + DIRS[nd][0], ny = y + DIRS[nd][1];
+      if (inside(b, nx, ny) && at(b, nx, ny) === -1 && !own.has(ny * b.cols + nx)) {
+        x = nx; y = ny; d = nd; cells.push([x, y]); own.add(y * b.cols + x); moved = true; break;
+      }
+    }
+    if (!moved) break;
+  }
+  if (cells.length < 2) return null;
+  // its way out must be clear of every arrow already placed and of its own body
+  const [dx, dy] = headDir(cells);
+  for (let ex = x + dx, ey = y + dy; inside(b, ex, ey); ex += dx, ey += dy)
+    if (at(b, ex, ey) !== -1 || own.has(ey * b.cols + ex)) return null;
+  return cells;
+}
+
+// Places arrows one at a time; each new arrow's way out is clear when it is placed,
+// so removing them in reverse order always works. Arrows that sit in earlier arrows'
+// way out are preferred, which builds long chains.
+function generate(o) {
+  const r = rng(o.seed || 1), b = makeBoard(o.cols, o.rows);
+  const lane = new Int16Array(o.cols * o.rows);              // how many placed arrows need to pass through each cell
+  const place = (cells, key) => {
+    const a = addArrow(b, cells, key);
+    for (const [x, y] of exitCells(b, a)) lane[y * b.cols + x]++;
+    return a;
+  };
+  for (const p of o.pre || []) place(p.cells, p.key);
+  let fails = 0;
+  while (fails < (o.maxFails || 40)) {
+    let best = null, bestScore = -1;
+    for (let c = 0; c < (o.candidates || 10); c++) {
+      const cells = randomArrow(b, r, o.maxLen, o.turnP);
+      if (!cells) continue;
+      let s = cells.length * 0.25 + r() * 0.5;
+      for (const [x, y] of cells) s += lane[y * b.cols + x] * (o.chain || 1);
+      if (s > bestScore) { bestScore = s; best = cells; }
+    }
+    if (best) { place(best); fails = 0; } else fails++;
+  }
+  return b;
+}
+
+// ---------- showcase: "KEY ARROW" ----------
+// One long purple arrow fences in a triangle of 16 left-pointing arrows. Free the purple one and they can all go.
+function keyArrowLevel(seed) {
+  // the purple left side runs along the board edge, so it is the only thing in the inner arrows' way
+  const C = 21, R = 29, T = 17, inner = [], purple = [];
+  // staircase from the tail near the top right down to the bottom left
+  let x = T, y = 3;
+  purple.push([x, y]);
+  while (x > 0) { y++; purple.push([x, y]); x--; purple.push([x, y]); }
+  for (let yy = y - 1; yy >= 1; yy--) purple.push([0, yy]);   // up the left side
+  for (let xx = 1; xx <= 16; xx++) purple.push([xx, 1]);       // right along the top, head points right
+  for (let row = 2; row <= T; row++) {                         // 16 stacked arrows, shorter towards the bottom, all pointing left
+    const right = row <= 3 ? T - 1 : T + 2 - row, cells = [];
+    for (let xx = right; xx >= 1; xx--) cells.push([xx, row]);
+    inner.push({ cells });
+  }
+  const pre = inner.concat([{ cells: purple, key: true }]);
+  return generate({ cols: C, rows: R, seed, maxLen: 9, turnP: 0.5, pre, candidates: 8, maxFails: 50 });
+}
+
+// ---------- levels ----------
+const SHOWCASE_LEVEL = 5;
+function levelSpec(n) {
+  const cols = Math.min(23, 6 + n), rows = Math.min(31, Math.round(cols * 1.38));
+  return { cols, rows, maxLen: Math.min(14, 3 + Math.floor(n * 0.8)), turnP: Math.min(0.55, 0.3 + n * 0.02),
+           chain: Math.min(3, 0.6 + n * 0.12), tries: n < 3 ? 1 : 4 };
+}
+function buildLevel(n) {
+  if (n === SHOWCASE_LEVEL) return keyArrowLevel(n * 7919);
+  const s = levelSpec(n);
+  let best = null, bestDepth = -1;
+  for (let t = 0; t < s.tries; t++) {
+    const b = generate({ ...s, seed: n * 7919 + t * 104729 });
+    const d = depth(b);
+    if (d > bestDepth) { bestDepth = d; best = b; }
+  }
+  return best;
+}
+
+root.ESL = { rng, makeBoard, addArrow, removeArrow, exitCells, blocker, isFree, solve, depth, generate, keyArrowLevel,
+             levelSpec, buildLevel, SHOWCASE_LEVEL, headDir };
+})(typeof window !== 'undefined' ? window : globalThis);
+</script>
+
+<script>
+// ---------- UI ----------
+(() => {
+'use strict';
+const E = window.ESL, $ = id => document.getElementById(id);
+const HEART = String.fromCharCode(0x2665);
+const INK = '#3a3a3a', KEY = '#B04AE0', RED = '#e0464b';
+const LEVEL_KEY = 'oma.exit.level', HS_KEY = 'oma.exit.hs';
+const WIN_LINES = ['Everyone got off stage. Nobody tripped.', 'Clean exit. The audience did not even notice.',
+                   'The stage manager shed a single tear.', 'Smoothest exit since the fire drill.'];
+const KEY_WIN = 'The purple one was holding up the whole show.';
+const LOSE_LINES = ['Three bumps and the crowd turned on you.', 'Somebody walked into the mic stand. Again.',
+                    'The exits were there. You just did not take them.'];
+
+const load = (k, d) => { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+const best = () => ((load(HS_KEY, [])[0]) || {}).s || 0;
+
+let level = load(LEVEL_KEY, 1), board = null, lives = 3, done = false;
+let anims = [], flashUntil = new Map(), hintId = -1, hintUntil = 0, raf = 0;
+const cv = $('cv'), ctx = cv.getContext('2d');
+let G = { cell: 20, ox: 0, oy: 0, w: 0, h: 0 };
+
+// ---------- layout ----------
+function fit() {
+  const topH = $('top').offsetHeight, w = window.innerWidth, h = window.innerHeight - topH;
+  const dpr = Math.min(window.devicePixelRatio || 1, 3);
+  cv.style.top = topH + 'px'; cv.style.width = w + 'px'; cv.style.height = h + 'px';
+  cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  G.w = w; G.h = h;
+  if (board) {
+    G.cell = Math.min((w - 12) / board.cols, (h - 16) / board.rows);
+    G.ox = (w - G.cell * board.cols) / 2; G.oy = (h - G.cell * board.rows) / 2;
+  }
+  draw();
+}
+const px = (x, y) => [G.ox + (x + 0.5) * G.cell, G.oy + (y + 0.5) * G.cell];
+
+// ---------- drawing ----------
+function pointAt(P, u) {
+  const i = Math.max(0, Math.min(P.length - 2, Math.floor(u))), f = u - i;
+  return [P[i][0] + (P[i + 1][0] - P[i][0]) * f, P[i][1] + (P[i + 1][1] - P[i][1]) * f];
+}
+// the part of path P from u to u+n-1, plus the direction at its front end
+function slice(P, u, n) {
+  const u1 = u + n - 1, pts = [pointAt(P, u)];
+  for (let i = Math.floor(u) + 1; i < u1; i++) pts.push(P[i]);
+  pts.push(pointAt(P, u1));
+  const i = Math.max(0, Math.min(P.length - 2, Math.floor(u1 - 1e-9)));
+  return { pts, dir: [P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]] };
+}
+function drawArrow(pts, dir, col, halo) {
+  // thin lines and small heads, even when the cells are big
+  const c = Math.min(G.cell, 30), lw = Math.max(1.6, Math.min(3, c * 0.11));
+  const S = pts.map(p => px(p[0], p[1]));
+  if (halo) {
+    ctx.strokeStyle = halo; ctx.lineWidth = G.cell * 0.55; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    ctx.beginPath(); S.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.stroke();
+  }
+  ctx.strokeStyle = col; ctx.lineWidth = lw; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  ctx.beginPath(); S.forEach((p, i) => i ? ctx.lineTo(p[0], p[1]) : ctx.moveTo(p[0], p[1])); ctx.stroke();
+  // small solid triangular head
+  const [hx, hy] = S[S.length - 1], d = Math.hypot(dir[0], dir[1]) || 1, dx = dir[0] / d, dy = dir[1] / d;
+  const tip = [hx + dx * c * 0.34, hy + dy * c * 0.34], base = [hx - dx * c * 0.06, hy - dy * c * 0.06], wdt = c * 0.24;
+  ctx.fillStyle = col; ctx.beginPath();
+  ctx.moveTo(tip[0], tip[1]);
+  ctx.lineTo(base[0] - dy * wdt, base[1] + dx * wdt);
+  ctx.lineTo(base[0] + dy * wdt, base[1] - dx * wdt);
+  ctx.closePath(); ctx.fill();
+}
+function colourOf(a, now) {
+  if ((flashUntil.get(a.id) || 0) > now && ((now / 90) | 0) % 2 === 0) return RED;
+  return a.key ? KEY : INK;
+}
+function draw() {
+  const now = performance.now();
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, G.w, G.h);
+  if (!board) return;
+  const moving = new Set(anims.map(an => an.a.id));
+  const pulse = hintUntil > now ? 'rgba(176,74,224,' + (0.12 + 0.12 * Math.sin(now / 120)).toFixed(3) + ')' : null;
+  for (const a of board.arrows) {
+    if (a.gone || moving.has(a.id)) continue;
+    drawArrow(a.cells, a.dir, colourOf(a, now), a.id === hintId ? pulse : null);
+  }
+  for (const an of anims) {
+    const { pts, dir } = slice(an.P, an.s, an.a.cells.length);
+    drawArrow(pts, dir, an.kind === 'bounce' ? RED : colourOf(an.a, now));
+  }
+}
+function loop() {
+  raf = 0;
+  const now = performance.now();
+  for (const an of anims) {
+    const p = Math.min(1, (now - an.t0) / an.dur);
+    if (an.kind === 'exit') an.s = p * p * an.dist;                                   // speeds up as it leaves
+    else an.s = (p < 0.45 ? Math.sin(p / 0.45 * Math.PI / 2) : Math.cos((p - 0.45) / 0.55 * Math.PI / 2)) * an.dist;
+    an.done = p >= 1;
+  }
+  anims = anims.filter(an => !an.done);
+  draw();
+  if (anims.length || hintUntil > now || [...flashUntil.values()].some(v => v > now)) raf = requestAnimationFrame(loop);
+}
+const kick = () => { if (!raf) raf = requestAnimationFrame(loop); };
+
+// ---------- playing ----------
+function updateTop() {
+  $('lv').textContent = 'LEVEL ' + level + (level === E.SHOWCASE_LEVEL ? ' - KEY ARROW' : '');
+  $('lives').textContent = HEART.repeat(lives);
+  const left = board ? board.arrows.filter(a => !a.gone).length : 0;
+  $('left').textContent = left ? left + ' left' : '';
+}
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('on'), 2200);
+}
+function show(id) { document.querySelectorAll('.ov').forEach(o => o.classList.toggle('on', o.id === id)); }
+function startLevel(n) {
+  level = n; save(LEVEL_KEY, level);
+  board = E.buildLevel(n); lives = 3; done = false;
+  anims = []; flashUntil.clear(); hintId = -1; hintUntil = 0;
+  show(null); updateTop(); fit();
+  if (n === E.SHOWCASE_LEVEL) toast('KEY ARROW: THE PURPLE ONE IS HOLDING THINGS UP');
+  else if (n === 1) toast('TAP AN ARROW WITH A CLEAR WAY OUT');
+}
+// the path the arrow follows: its body, then straight on past the edge of the board
+function travelPath(a, extra) {
+  const P = a.cells.map(c => [c[0], c[1]]);
+  let [x, y] = P[P.length - 1];
+  for (let i = 0; i < extra; i++) { x += a.dir[0]; y += a.dir[1]; P.push([x, y]); }
+  return P;
+}
+function tapArrow(a) {
+  const now = performance.now(), bl = E.blocker(board, a);
+  hintId = -1; hintUntil = 0;
+  if (!bl) {
+    const out = E.exitCells(board, a).length, n = a.cells.length;
+    E.removeArrow(board, a);
+    anims.push({ a, kind: 'exit', P: travelPath(a, out + n + 1), dist: out + n + 0.5, s: 0, t0: now,
+                 dur: Math.max(300, Math.min(500, 220 + 14 * (out + n))) });
+    updateTop();
+    if (board.arrows.every(x => x.gone)) { done = true; setTimeout(winLevel, 560); }
+  } else {
+    lives--;
+    anims.push({ a, kind: 'bounce', P: travelPath(a, bl.steps + 2), dist: bl.steps + 0.35, s: 0, t0: now, dur: 380 });
+    flashUntil.set(a.id, now + 750);
+    if (navigator.vibrate) { try { navigator.vibrate(60); } catch (e) {} }
+    updateTop();
+    if (lives <= 0) { done = true; setTimeout(loseLevel, 650); }
+  }
+  kick();
+}
+function winLevel() {
+  if (level > best()) save(HS_KEY, [{ s: level, l: level, d: new Date().toISOString().slice(0, 10) }]);
+  save(LEVEL_KEY, level + 1);
+  $('winMsg').textContent = (level === E.SHOWCASE_LEVEL ? KEY_WIN : WIN_LINES[(Math.random() * WIN_LINES.length) | 0]) +
+    ' Level ' + level + ' done' + (lives === 3 ? ', not a single bump.' : '.');
+  show('win');
+}
+function loseLevel() {
+  $('loseMsg').textContent = LOSE_LINES[(Math.random() * LOSE_LINES.length) | 0] + ' The board stays the same, so you can learn it.';
+  show('lose');
+}
+
+// generous tap targets: the arrow whose line passes nearest the finger
+function distToSeg(p, a, b) {
+  const vx = b[0] - a[0], vy = b[1] - a[1], L = vx * vx + vy * vy;
+  const t = L ? Math.max(0, Math.min(1, ((p[0] - a[0]) * vx + (p[1] - a[1]) * vy) / L)) : 0;
+  return Math.hypot(p[0] - a[0] - vx * t, p[1] - a[1] - vy * t);
+}
+cv.addEventListener('pointerdown', e => {
+  if (!board || done) return;
+  const r = cv.getBoundingClientRect();
+  const p = [(e.clientX - r.left - G.ox) / G.cell - 0.5, (e.clientY - r.top - G.oy) / G.cell - 0.5];
+  const busy = new Set(anims.map(an => an.a.id));
+  let pick = null, bd = 1.2;
+  for (const a of board.arrows) {
+    if (a.gone || busy.has(a.id)) continue;
+    const c = a.cells;
+    let d = c.length === 1 ? Math.hypot(p[0] - c[0][0], p[1] - c[0][1]) : Infinity;
+    for (let i = 1; i < c.length; i++) d = Math.min(d, distToSeg(p, c[i - 1], c[i]));
+    const h = c[c.length - 1];
+    d = Math.min(d, Math.hypot(p[0] - h[0] - a.dir[0] * 0.3, p[1] - h[1] - a.dir[1] * 0.3));
+    if (d < bd) { bd = d; pick = a; }
+  }
+  if (pick) tapArrow(pick);
+});
+
+$('hintBtn').onclick = () => {
+  if (!board || done) return;
+  const busy = new Set(anims.map(an => an.a.id));
+  const free = board.arrows.filter(a => E.isFree(board, a) && !busy.has(a.id));
+  if (!free.length) return;
+  const a = free.find(x => x.key) || free.sort((x, y) => y.cells.length - x.cells.length)[0];
+  hintId = a.id; hintUntil = performance.now() + 1800;
+  kick();
+};
+$('restartBtn').onclick = () => startLevel(level);
+$('menuBtn').onclick = () => { $('btnPlay').textContent = board && !done ? 'RESUME LEVEL ' + level : 'PLAY LEVEL ' + level; menuText(); show('menu'); };
+$('btnPlay').onclick = () => { if (board && !done) show(null); else startLevel(load(LEVEL_KEY, 1)); };
+$('btnFresh').onclick = () => startLevel(1);
+$('btnNext').onclick = () => startLevel(level + 1);
+$('btnRetry').onclick = () => startLevel(level);
+$('btnWinMenu').onclick = $('btnLoseMenu').onclick = () => { board = null; $('btnPlay').textContent = 'PLAY LEVEL ' + load(LEVEL_KEY, 1); menuText(); show('menu'); draw(); };
+function menuText() { const b = best(); $('bestTxt').textContent = b ? 'Best: level ' + b + ' cleared' : ''; }
+window.addEventListener('resize', fit);
+document.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
+
+$('btnPlay').textContent = 'PLAY LEVEL ' + level;
+menuText(); updateTop(); fit();
+window.GAME = { get board() { return board; }, get lives() { return lives; }, get level() { return level; }, startLevel, tapArrow };
+})();
+// offline cache shared with the rest of Open Mic Arcade
+if ('serviceWorker' in navigator && location.protocol.startsWith('http'))
+  navigator.serviceWorker.register('../../sw.js', { scope: '../../' }).catch(() => {});
+</script>
+</body>
+</html>
