@@ -2,7 +2,7 @@
 // Network first: when online, every page load fetches fresh files (bypassing the browser's HTTP cache) and
 // stores them; when offline or the network is slow (3 s), the cached copy is served, so airplane mode works.
 // Bump CACHE (and VERSION in index.html) whenever a file is added, renamed or changed.
-const CACHE = 'oma-v8';
+const CACHE = 'oma-v9';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './icon-180.png', './icon-512.png',
   './shared/arcade.css', './shared/pixel.js',

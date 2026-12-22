@@ -13,8 +13,9 @@
   html,body{margin:0;height:100%;background:#fff;color:#2b2b2b;font-family:system-ui,-apple-system,"Segoe UI",sans-serif;
     overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent}
   #top{position:fixed;left:0;right:0;top:0;display:flex;align-items:center;gap:8px;padding:calc(env(safe-area-inset-top) + 8px) 12px 6px}
-  #lv{font-weight:800;font-size:17px;letter-spacing:.5px}
-  #left{color:#999;font-size:13px}
+  #lv{font-weight:800;font-size:17px;letter-spacing:.5px;white-space:nowrap;line-height:1.1}
+  #lv small{display:block;font-size:11px;color:#B04AE0;letter-spacing:1px}
+  #left{color:#999;font-size:13px;white-space:nowrap}
   #lives{flex:1;color:#e0464b;font-size:19px;letter-spacing:3px;text-align:center}
   .tb{font:600 14px system-ui,-apple-system,sans-serif;color:#333;background:#fff;border:1.5px solid #d6d6d6;border-radius:10px;padding:8px 10px}
   .tb:active{background:#f2f2f2}
@@ -231,15 +232,98 @@ function keyArrowLevel(seed) {
   return generate({ cols: C, rows: R, seed, maxLen: 9, turnP: 0.5, pre, candidates: 8, maxFails: 50 });
 }
 
+// ---------- showcase: "ONION" ----------
+// Four rings, one inside the other. Each ring's way out runs up through every ring around it,
+// so they peel from the outside in. The outer ring is the purple key.
+function onionLevel(seed) {
+  // placed in reverse of the order they leave: core first, then the rings from the inside out
+  const C = 21, R = 29, cx = 10, pre = [], rings = [];
+  for (let k = 0; k < 4; k++) {
+    const L = 1 + 2 * k, Rt = C - 2 - 2 * k, T = 3 + 2 * k, B = R - 3 - 2 * k, c = [];
+    for (let x = cx + 1; x <= Rt; x++) c.push([x, T]);       // right along the top from the gap
+    for (let y = T + 1; y <= B; y++) c.push([Rt, y]);         // down the right side
+    for (let x = Rt - 1; x >= L; x--) c.push([x, B]);         // left along the bottom
+    for (let y = B - 1; y >= T; y--) c.push([L, y]);          // up the left side
+    for (let x = L + 1; x <= cx - 1; x++) c.push([x, T]);     // back along the top to the gap
+    c.push([cx - 1, T - 1]);                                  // head pokes up into the lane above
+    rings.unshift({ cells: c, key: k === 0 });
+  }
+  // the core, inside the smallest ring (x 8..11, y 10..18)
+  for (let y = 10; y <= 17; y++) pre.push({ cells: [[11, y], [10, y]] });
+  pre.push({ cells: [[8, 18], [8, 17], [8, 16], [8, 15]] });
+  pre.push({ cells: [[8, 14], [8, 13], [8, 12], [8, 11], [8, 10]] });
+  pre.push({ cells: [[11, 18], [10, 18], [9, 18], [9, 17], [9, 16], [9, 15], [9, 14], [9, 13], [9, 12], [9, 11], [9, 10]] });
+  return generate({ cols: C, rows: R, seed, maxLen: 8, turnP: 0.5, pre: pre.concat(rings), candidates: 8, maxFails: 50 });
+}
+
+// ---------- showcase: "DOUBLE ACT" ----------
+// Two purple cages. The bottom one can only leave once the top one has gone.
+function doubleActLevel(seed) {
+  // placed in reverse of the order they leave: bottom cage contents, bottom key, top cage contents, top key
+  const C = 21, R = 29, topIn = [], botIn = [];
+  const top = [], bot = [];
+  for (let y = 15; y >= 1; y--) top.push([0, y]);              // left wall, reaching down to the bottom cage's exit row
+  for (let x = 1; x <= 14; x++) top.push([x, 1]);              // top edge, head points right
+  for (let row = 2; row <= 14; row++) {                        // left-pointing arrows, shorter downwards
+    const cells = [];
+    for (let x = Math.max(2, 15 - row); x >= 1; x--) cells.push([x, row]);
+    topIn.push({ cells });
+  }
+  for (let y = 27; y >= 15; y--) bot.push([C - 1, y]);         // right wall
+  for (let x = C - 2; x >= 6; x--) bot.push([x, 15]);          // top edge, head points left into the top cage's wall
+  for (let row = 16; row <= 26; row++) {                       // right-pointing arrows, shorter downwards
+    const cells = [];
+    for (let x = 7 + (row - 16); x <= C - 2; x++) cells.push([x, row]);
+    botIn.push({ cells });
+  }
+  const pre = botIn.concat([{ cells: bot, key: true }], topIn, [{ cells: top, key: true }]);
+  return generate({ cols: C, rows: R, seed, maxLen: 9, turnP: 0.5, pre, candidates: 8, maxFails: 50 });
+}
+
+// ---------- showcase: "THE CURTAIN" ----------
+// Columns of downward arrows resting on one long purple curtain. Pull the curtain and they all drop.
+function curtainLevel(seed) {
+  const C = 21, R = 29, r = rng(seed ^ 0x5bd1e995), pre = [], curtain = [];
+  for (let x = 0; x <= C - 2; x++) curtain.push([x, R - 3]);   // head points right at x = C-2
+  for (let x = 0; x <= C - 2; x++) {
+    let y = 5 + Math.floor(r() * 3);                           // ragged top edge
+    while (y <= R - 4) {
+      const room = R - 3 - y;
+      let len = Math.min(4 + Math.floor(r() * 5), room);
+      if (room - len === 1) len++;
+      if (len < 2) break;
+      const cells = [];
+      for (let i = 0; i < len; i++) cells.push([x, y + i]);
+      pre.push({ cells });
+      y += len;
+    }
+  }
+  pre.push({ cells: curtain, key: true });
+  return generate({ cols: C, rows: R, seed, maxLen: 7, turnP: 0.5, pre, candidates: 8, maxFails: 50 });
+}
+
 // ---------- levels ----------
+// every 5th level is a designed stage; they take turns
+const SHOWS = [
+  { name: 'KEY ARROW', build: keyArrowLevel, tip: 'KEY ARROW: THE PURPLE ONE IS HOLDING THINGS UP',
+    win: 'The purple one was holding up the whole show.' },
+  { name: 'ONION', build: onionLevel, tip: 'ONION: PEEL IT FROM THE OUTSIDE IN',
+    win: 'Layer by layer. Nobody cried. Well, a bit.' },
+  { name: 'DOUBLE ACT', build: doubleActLevel, tip: 'DOUBLE ACT: ONE PURPLE WAITS FOR THE OTHER',
+    win: 'The double act left in the right order, for once.' },
+  { name: 'THE CURTAIN', build: curtainLevel, tip: 'THE CURTAIN: PULL IT AND THE WHOLE CAST DROPS',
+    win: 'Curtain down. Standing ovation from the cleaners.' },
+];
 const SHOWCASE_LEVEL = 5;
+const showOf = n => (n > 0 && n % 5 === 0) ? SHOWS[(n / 5 - 1) % SHOWS.length] : null;
 function levelSpec(n) {
   const cols = Math.min(23, 6 + n), rows = Math.min(31, Math.round(cols * 1.38));
   return { cols, rows, maxLen: Math.min(14, 3 + Math.floor(n * 0.8)), turnP: Math.min(0.55, 0.3 + n * 0.02),
-           chain: Math.min(3, 0.6 + n * 0.12), tries: n < 3 ? 1 : 4 };
+           chain: Math.min(4, 0.6 + n * 0.12), tries: n < 3 ? 1 : n < 10 ? 4 : 8 };
 }
 function buildLevel(n) {
-  if (n === SHOWCASE_LEVEL) return keyArrowLevel(n * 7919);
+  const sh = showOf(n);
+  if (sh) return sh.build(n * 7919);
   const s = levelSpec(n);
   let best = null, bestDepth = -1;
   for (let t = 0; t < s.tries; t++) {
@@ -251,6 +335,7 @@ function buildLevel(n) {
 }
 
 root.ESL = { rng, makeBoard, addArrow, removeArrow, exitCells, blocker, isFree, solve, depth, generate, keyArrowLevel,
+             onionLevel, doubleActLevel, curtainLevel, SHOWS, showOf,
              levelSpec, buildLevel, SHOWCASE_LEVEL, headDir };
 })(typeof window !== 'undefined' ? window : globalThis);
 </script>
@@ -265,7 +350,6 @@ const INK = '#3a3a3a', KEY = '#B04AE0', RED = '#e0464b';
 const LEVEL_KEY = 'oma.exit.level', HS_KEY = 'oma.exit.hs';
 const WIN_LINES = ['Everyone got off stage. Nobody tripped.', 'Clean exit. The audience did not even notice.',
                    'The stage manager shed a single tear.', 'Smoothest exit since the fire drill.'];
-const KEY_WIN = 'The purple one was holding up the whole show.';
 const LOSE_LINES = ['Three bumps and the crowd turned on you.', 'Somebody walked into the mic stand. Again.',
                     'The exits were there. You just did not take them.'];
 
@@ -362,7 +446,8 @@ const kick = () => { if (!raf) raf = requestAnimationFrame(loop); };
 
 // ---------- playing ----------
 function updateTop() {
-  $('lv').textContent = 'LEVEL ' + level + (level === E.SHOWCASE_LEVEL ? ' - KEY ARROW' : '');
+  $('lv').textContent = 'LEVEL ' + level;
+  if (E.showOf(level)) { const sm = document.createElement('small'); sm.textContent = E.showOf(level).name; $('lv').appendChild(sm); }
   $('lives').textContent = HEART.repeat(lives);
   const left = board ? board.arrows.filter(a => !a.gone).length : 0;
   $('left').textContent = left ? left + ' left' : '';
@@ -377,7 +462,7 @@ function startLevel(n) {
   board = E.buildLevel(n); lives = 3; done = false;
   anims = []; flashUntil.clear(); hintId = -1; hintUntil = 0;
   show(null); updateTop(); fit();
-  if (n === E.SHOWCASE_LEVEL) toast('KEY ARROW: THE PURPLE ONE IS HOLDING THINGS UP');
+  if (E.showOf(n)) toast(E.showOf(n).tip);
   else if (n === 1) toast('TAP AN ARROW WITH A CLEAR WAY OUT');
 }
 // the path the arrow follows: its body, then straight on past the edge of the board
@@ -410,7 +495,7 @@ function tapArrow(a) {
 function winLevel() {
   if (level > best()) save(HS_KEY, [{ s: level, l: level, d: new Date().toISOString().slice(0, 10) }]);
   save(LEVEL_KEY, level + 1);
-  $('winMsg').textContent = (level === E.SHOWCASE_LEVEL ? KEY_WIN : WIN_LINES[(Math.random() * WIN_LINES.length) | 0]) +
+  $('winMsg').textContent = (E.showOf(level) ? E.showOf(level).win : WIN_LINES[(Math.random() * WIN_LINES.length) | 0]) +
     ' Level ' + level + ' done' + (lives === 3 ? ', not a single bump.' : '.');
   show('win');
 }
