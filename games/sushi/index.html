@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="en" data-root="../../" data-w="360" data-hd="1">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="../../icon-180.png">
+<title>Sushi Pier</title>
+<link rel="stylesheet" href="../../shared/arcade.css">
+<style>
+  #zones{position:fixed;left:0;right:0;bottom:0;display:none;gap:6px;padding:6px 8px calc(env(safe-area-inset-bottom) + 8px);background:#08080b}
+  #zones.on{display:flex}
+  #zones button{flex:1;font:inherit;font-size:15px;color:#ddd;background:#1b1b22;border:2px solid #2c2c36;padding:10px 0;position:relative;letter-spacing:1px}
+  #zones button.can::after{content:'!';position:absolute;top:-8px;right:6px;background:#ffd23f;color:#000;width:18px;height:18px;border-radius:9px;font-size:13px;line-height:18px}
+  #sheet{position:fixed;left:0;right:0;bottom:0;display:none;background:#0d0d12;border-top:2px solid #2c2c36;
+    padding:12px 12px calc(env(safe-area-inset-bottom) + 12px);z-index:5}
+  #sheet.on{display:block}
+  #sheet .hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+  #sheet .hd b{color:#ffd23f;font-size:17px;letter-spacing:2px}
+  #sheet .x{font:inherit;color:#aaa;background:#1b1b22;border:2px solid #2c2c36;width:44px;height:36px}
+  .up{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #1d1d24}
+  .up .nm{flex:1;font-size:14px;color:#ddd;line-height:1.3}
+  .up .nm i{display:block;font-style:normal;color:#777;font-size:12px}
+  .up button{font:inherit;font-size:14px;min-width:96px;padding:10px 6px;border:0;background:#ffd23f;color:#000;box-shadow:0 3px 0 #7a6000}
+  .up button:disabled{background:#26262e;color:#666;box-shadow:0 3px 0 #111}
+</style>
+</head>
+<body>
+<div id="wrap"><canvas id="c" width="360" height="650"></canvas></div>
+
+<div id="hud">
+  <div>
+    <div><b id="hMoney">$0</b> &nbsp;<span id="hRate">$0/s</span></div>
+    <div><span id="hSub"></span></div>
+  </div>
+  <button id="pauseBtn" aria-label="Pause">II</button>
+</div>
+<div id="banner"></div>
+<div id="zones"><button data-z="pier">PIER</button><button data-z="kitchen">KITCHEN</button><button data-z="shop">SHOP</button></div>
+<div id="sheet"><div class="hd"><b id="shTitle"></b><button class="x" id="shClose">X</button></div><div id="shList"></div></div>
+
+<div class="ov on" id="menu">
+  <h1>SUSHI<br>PIER</h1>
+  <p>Fishers catch fish. Chefs turn fish into sushi. Customers buy sushi. Spend the money on more fishers, chefs, faster belts and fancier recipes. Tap the pier, kitchen or shop to speed them up. The pier keeps earning (a bit slower) while you are away.</p>
+  <button class="b" id="btnPlay">OPEN THE PIER</button>
+  <button class="b alt" id="btnReset">START OVER</button>
+  <a class="b alt" href="../../index.html">ARCADE</a>
+  <div class="hst">TOTAL EARNED</div>
+  <table class="hs" id="hsMenu"></table>
+</div>
+
+<div class="ov" id="pause">
+  <h2>PAUSED</h2>
+  <p>The fish are not going anywhere. Well, some are.</p>
+  <button class="b" id="btnResume">RESUME</button>
+  <button class="b alt" id="btnQuit">QUIT TO MENU</button>
+</div>
+
+<script src="../../shared/pixel.js"></script>
+<script>
+(() => {
+'use strict';
+const { W, ctx, $, textS, rnd, ri, clamp, pick, pop, burst, kick } = PX;
+const HS = 'oma.sushi.hs', SAVE = 'oma.sushi.save';
+
+// ---------- tuning ----------
+const T = {
+  fishTime: 3.5,     // s per fish per fisher at rod level 0, x0.8 per level
+  belt: 0.6,         // fish per s the belt moves at level 0, x1.3 per level
+  beltTrip: 2.5,     // s a fish rides the belt
+  chefTime: 4,       // s per fish per chef at knife level 0, x0.8 per level
+  custEvery: 2.0,    // s between customers at flyer level 0, /1.22 per level
+  serve: 1.4,        // s a cashier needs per customer
+  patience: 8,       // s a customer waits for sushi
+  crate: 30, kitchenBin: 20, tray: 60, queue: 8,
+  offlineCap: 2 * 3600, offlineRate: 0.5,
+};
+const RECIPES = [
+  { name: 'NIGIRI',         price: 1,   yield: 2, cost: 0 },
+  { name: 'MAKI ROLL',      price: 2,   yield: 3, cost: 60 },
+  { name: 'SASHIMI PLATE',  price: 6,   yield: 2, cost: 600 },
+  { name: 'DRAGON ROLL',    price: 15,  yield: 3, cost: 5000 },
+  { name: 'RAINBOW ROLL',   price: 40,  yield: 3, cost: 40000 },
+  { name: 'GOLDEN OMAKASE', price: 120, yield: 2, cost: 300000 },
+];
+const LINES = {
+  fisher: ['HE BROUGHT HIS OWN WORMS', 'NEW FISHER: SMELLS GREAT', 'HIRED: KNOWS ONE KNOT'],
+  rod: ['CARBON RODS!', 'NOW WITH A REEL', 'FISH FEAR THIS ROD'],
+  belt: ['BELT GOES BRRR', 'FASTER BELT'],
+  chef: ['NEW CHEF: TRAINED 20 YEARS. ON YOUTUBE', 'NEW CHEF: VERY SHARP. ALSO THE KNIFE', 'NEW CHEF HIRED'],
+  knife: ['SHARPER KNIVES', 'CHOP CHOP CHOP'],
+  cashier: ['NEW CASHIER: EXACT CHANGE ONLY', 'ANOTHER TILL OPEN'],
+  fame: ['FLYERS ALL OVER TOWN', 'A FOOD BLOGGER CAME', 'TRENDING ON THE PIER'],
+};
+const HAPPY = ['OISHII!', '5 STARS', 'TOO MUCH WASABI', 'YUM', 'MORE PLEASE', 'WORTH IT'];
+const ANGRY = ['I CAME FOR SUSHI', 'NO SUSHI?!', '1 STAR'];
+const MILESTONES = [[100, 'FIRST HUNDRED!'], [1000, 'SUSHI MOGUL'], [10000, 'THE PIER IS FAMOUS'], [100000, 'FISH TYCOON'],
+                    [1e6, 'MILLIONAIRE OF THE SEA'], [1e7, 'THE OCEAN WORKS FOR YOU'], [1e8, 'YOU OWN THE TIDES']];
+
+// ---------- save ----------
+const FRESH = () => ({ money: 0, total: 0, fishers: 1, rodL: 0, beltL: 0, chefs: 1, knifeL: 0, recipe: 0, cashiers: 1, fameL: 0,
+                       crate: 0, bin: 0, tray: 0, mile: 0, savedAt: Date.now() });
+let S = PX.load(SAVE, null) || FRESH();
+function persist() {
+  S.savedAt = Date.now();
+  PX.save(SAVE, S);
+  PX.save(HS, [{ s: Math.floor(S.total), l: S.recipe + 1, d: new Date().toISOString().slice(0, 10) }]);
+}
+
+// ---------- upgrades ----------
+const UPG = [
+  { id: 'fisher', zone: 'pier', name: () => 'HIRE FISHER', info: () => S.fishers + ' / 8 fishers', max: () => S.fishers >= 8,
+    cost: () => 8 * 2.1 ** (S.fishers - 1), buy: () => { S.fishers++; fisherProg.push(0); } },
+  { id: 'rod', zone: 'pier', name: () => 'BETTER RODS', info: () => 'Level ' + S.rodL + ' - ' + (1 / fishTime()).toFixed(2) + ' fish/s each',
+    max: () => S.rodL >= 20, cost: () => 20 * 1.85 ** S.rodL, buy: () => S.rodL++ },
+  { id: 'belt', zone: 'pier', name: () => 'FASTER BELT', info: () => 'Level ' + S.beltL + ' - ' + beltRate().toFixed(1) + ' fish/s',
+    max: () => S.beltL >= 20, cost: () => 25 * 1.9 ** S.beltL, buy: () => S.beltL++ },
+  { id: 'chef', zone: 'kitchen', name: () => 'HIRE CHEF', info: () => S.chefs + ' / 6 chefs', max: () => S.chefs >= 6,
+    cost: () => 15 * 2.2 ** (S.chefs - 1), buy: () => { S.chefs++; chefProg.push(-1); } },
+  { id: 'knife', zone: 'kitchen', name: () => 'SHARPER KNIVES', info: () => 'Level ' + S.knifeL + ' - ' + chefTime().toFixed(1) + ' s per fish',
+    max: () => S.knifeL >= 20, cost: () => 30 * 1.9 ** S.knifeL, buy: () => S.knifeL++ },
+  { id: 'recipe', zone: 'kitchen', name: () => 'NEW RECIPE: ' + (RECIPES[S.recipe + 1] || RECIPES[S.recipe]).name,
+    info: () => { const r = RECIPES[S.recipe + 1]; return r ? r.yield + ' pieces per fish at $' + r.price : 'Menu complete'; },
+    max: () => S.recipe >= RECIPES.length - 1, cost: () => (RECIPES[S.recipe + 1] || { cost: 0 }).cost,
+    buy: () => { S.recipe++; PX.banner('NOW SERVING: ' + RECIPES[S.recipe].name); } },
+  { id: 'cashier', zone: 'shop', name: () => 'ADD CASHIER', info: () => S.cashiers + ' / 3 tills', max: () => S.cashiers >= 3,
+    cost: () => 60 * 3 ** (S.cashiers - 1), buy: () => { S.cashiers++; tills.push({ c: null, t: 0 }); } },
+  { id: 'fame', zone: 'shop', name: () => 'FLYERS (MORE CUSTOMERS)', info: () => 'Level ' + S.fameL + ' - a customer every ' + custEvery().toFixed(1) + ' s',
+    max: () => S.fameL >= 20, cost: () => 20 * 1.8 ** S.fameL, buy: () => S.fameL++ },
+];
+const fishTime = () => T.fishTime * 0.8 ** S.rodL;
+const beltRate = () => T.belt * 1.3 ** S.beltL;
+const chefTime = () => T.chefTime * 0.8 ** S.knifeL;
+const custEvery = () => T.custEvery / 1.22 ** S.fameL;
+const recipe = () => RECIPES[S.recipe];
+
+function fmt(n) {
+  n = Math.floor(n);
+  if (n < 10000) return String(n);
+  const u = ['K', 'M', 'B', 'T', 'Q'];
+  let i = -1;
+  while (n >= 1000 && i < u.length - 1) { n /= 1000; i++; }
+  return (n < 100 ? n.toFixed(1) : Math.floor(n)) + u[i];
+}
+const money = n => '$' + fmt(n);
+
+// ---------- runtime ----------
+let state = 'menu', t = 0, sheetZone = null, saveT = 0, rateT = 0, rateAcc = 0, rate = 0;
+let fisherProg = [], chefProg = [], belt = [], beltT = 0, custT = 0, queue = [], leaving = [], tills = [], jumps = [];
+let boost = { pier: 0, kitchen: 0, shop: 0 };
+
+function resetRuntime() {
+  fisherProg = Array.from({ length: S.fishers }, () => Math.random());
+  chefProg = Array.from({ length: S.chefs }, () => -1);   // -1 = waiting for a fish
+  tills = Array.from({ length: S.cashiers }, () => ({ c: null, t: 0 }));
+  belt = []; queue = []; leaving = []; jumps = []; beltT = 0; custT = 1;
+}
+
+// money per second the whole chain can do (used for offline earnings)
+function chainRate() {
+  const r = recipe();
+  const fish = Math.min(S.fishers / fishTime(), beltRate(), S.chefs / chefTime());
+  const sushi = Math.min(fish * r.yield, 3 / custEvery(), S.cashiers / T.serve * 3);
+  return sushi * r.price;
+}
+
+// ---------- layout ----------
+// the layout was drawn for 300 units across; K stretches positions to the real width, sprites stay finer
+const K = W / 300, TOP = Math.round(58 * K), BOT = Math.round(48 * K);
+let L = {};
+function layout() {
+  const H = PX.H, avail = H - TOP - BOT;
+  L.sea0 = TOP; L.sea1 = TOP + Math.round(avail * 0.33);
+  L.pierY = L.sea1 - 20;
+  L.kit0 = L.sea1 + 4; L.kit1 = L.kit0 + Math.round(avail * 0.32);
+  L.shop0 = L.kit1 + 4; L.shop1 = H - BOT - 2;
+  L.crateX = 258 * K;
+  L.beltX = 262 * K;
+  L.counterY = L.shop0 + Math.round((L.shop1 - L.shop0) * 0.38);
+  L.queueY = L.counterY + 30;
+}
+const fisherX = i => (22 + i * 27) * K;
+const chefPos = i => ({ x: (30 + (i % 3) * 62) * K, y: L.kit0 + (L.kit1 - L.kit0) * (0.34 + 0.4 * Math.floor(i / 3)) });
+const tillX = i => (196 + i * 30) * K;
+const qSpot = i => ({ x: (178 - i * 17) * K, y: L.queueY });   // the line forms left of the tills
+
+// ---------- update ----------
+function tick(dt) {
+  t += dt;
+  for (const k in boost) boost[k] = Math.max(0, boost[k] - dt);
+  const bp = boost.pier > 0 ? 2 : 1, bk = boost.kitchen > 0 ? 2 : 1, bs = boost.shop > 0 ? 2 : 1;
+
+  // fishers
+  for (let i = 0; i < S.fishers; i++) {
+    if (S.crate >= T.crate) continue;
+    fisherProg[i] += dt * bp / fishTime();
+    if (fisherProg[i] >= 1) {
+      fisherProg[i] = 0; S.crate++;
+      jumps.push({ x0: fisherX(i), y0: L.pierY - 34, t: 0 });
+    }
+  }
+  for (const j of jumps) j.t += dt * 2;
+  jumps = jumps.filter(j => j.t < 1);
+  // belt: crate -> kitchen bin
+  beltT += dt * bp;
+  if (S.crate > 0 && S.bin + belt.length < T.kitchenBin && beltT >= 1 / beltRate()) { beltT = 0; S.crate--; belt.push({ p: 0 }); }
+  beltT = Math.min(beltT, 1 / beltRate());
+  for (const f of belt) f.p += dt * bp / T.beltTrip;
+  for (const f of belt) if (f.p >= 1) { f.done = true; S.bin++; }
+  belt = belt.filter(f => !f.done);
+  // chefs
+  const r = recipe();
+  let cooking = chefProg.filter(p => p >= 0).length;
+  for (let i = 0; i < S.chefs; i++) {
+    if (chefProg[i] < 0) { if (S.bin > 0 && S.tray + (cooking + 1) * r.yield <= T.tray) { S.bin--; chefProg[i] = 0; cooking++; } continue; }
+    chefProg[i] += dt * bk / chefTime();
+    if (chefProg[i] >= 1) {
+      chefProg[i] = -1; S.tray += r.yield;
+      const p = chefPos(i); burst(p.x + 10, p.y, '#ff9f6b', 4);
+    }
+  }
+  // customers
+  custT -= dt * bs;
+  if (custT <= 0) {
+    custT = custEvery() * rnd(0.7, 1.3);
+    if (queue.length < T.queue) queue.push({ x: -10, dy: 0, want: ri(2, 5), wait: 0, look: ri(0, 4) });
+  }
+  queue.forEach((c, i) => {
+    const tx = c.inTill ? tillX(c.till) : qSpot(i).x;     // the one being served walks up to the till
+    c.x += clamp(tx - c.x, -50 * dt, 50 * dt);
+    if (!c.inTill && Math.abs(c.x - tx) < 2) c.wait += dt;
+    if (c.wait > T.patience && !c.inTill) { c.angry = true; say(pick(ANGRY), c.x, L.queueY - 26, '#ff6b5f'); }
+  });
+  for (const c of queue) if (c.angry) leaving.push(c);
+  queue = queue.filter(c => !c.angry);
+  // tills serve the front of the queue
+  for (let i = 0; i < S.cashiers; i++) {
+    const till = tills[i];
+    if (!till.c) {
+      const c = queue.find(q => !q.inTill && Math.abs(q.x - qSpot(queue.indexOf(q)).x) < 3);
+      if (c && S.tray > 0 && queue.indexOf(c) < S.cashiers) { till.c = c; c.inTill = true; c.till = i; till.t = 0; }
+      continue;
+    }
+    if (Math.abs(till.c.x - tillX(i)) > 2) continue;      // still walking up
+    till.t += dt * bs;
+    if (till.t >= T.serve) {
+      const c = till.c, n = Math.min(c.want, S.tray);
+      if (n > 0) {
+        const got = n * r.price;
+        S.tray -= n; S.money += got; S.total += got; rateAcc += got;
+        say('+' + money(got), c.x, L.queueY - 26, '#ffd23f');
+        if (Math.random() < 0.25) say(pick(HAPPY), c.x, L.queueY - 38, '#fff');
+        c.happy = true; leaving.push(c);
+        queue.splice(queue.indexOf(c), 1);
+        till.c = null;
+      } else { c.inTill = false; till.c = null; }
+    }
+  }
+  for (const c of leaving) { c.x += 55 * dt; c.dy += (c.happy ? 0 : 14) * dt; }   // angry ones storm off downwards
+  leaving = leaving.filter(c => c.x < W + 20);
+
+  // milestones, rate, autosave
+  while (S.mile < MILESTONES.length && S.total >= MILESTONES[S.mile][0]) { PX.banner(MILESTONES[S.mile][1]); kick(2, 40); S.mile++; }
+  rateT += dt;
+  if (rateT >= 5) { rate = rateAcc / rateT; rateAcc = 0; rateT = 0; }
+  saveT += dt;
+  if (saveT >= 5) { saveT = 0; persist(); refreshZones(); }
+}
+const say = (msg, x, y, col) => pop(msg, clamp(x, msg.length * 3 + 4, W - msg.length * 3 - 4), y, col);
+
+// ---------- drawing helpers (flat-shaded low-poly) ----------
+function poly(col, ...p) {
+  ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(p[0], p[1]);
+  for (let i = 2; i < p.length; i += 2) ctx.lineTo(p[i], p[i + 1]);
+  ctx.closePath(); ctx.fill();
+}
+function ell(col, x, y, rx, ry) { ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2); ctx.fill(); }
+function box(col, x, y, w, h) { ctx.fillStyle = col; ctx.fillRect(x, y, w, h); }
+function rrect(col, x, y, w, h, r) {
+  ctx.fillStyle = col; ctx.beginPath();
+  ctx.moveTo(x + r, y); ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r); ctx.arcTo(x, y, x + w, y, r); ctx.closePath(); ctx.fill();
+}
+function fishShape(x, y, s, flip) {
+  const d = flip ? -1 : 1;
+  poly('#5f8fb0', x - 5 * s * d, y, x - 9 * s * d, y - 3 * s, x - 9 * s * d, y + 3 * s);   // tail
+  ell('#8fc0dd', x, y, 6 * s, 3 * s);
+  poly('#c7e6f5', x - 4 * s, y - 0.5 * s, x + 6 * s, y - 0.5 * s, x + 2 * s, y - 3 * s);   // lit back
+  ell('#08131c', x + 3.5 * s * d, y - 0.6 * s, 0.7 * s, 0.7 * s);
+}
+function sushiShape(x, y, s, kind) {
+  if (kind === 1 || kind === 3 || kind === 4) {          // rolls
+    ell('#132018', x, y + 1.4 * s, 3.4 * s, 2.2 * s);
+    ell('#f4f1e6', x, y, 3.4 * s, 2.2 * s);
+    ell(kind === 4 ? '#ff6bb5' : kind === 3 ? '#5fd38a' : '#ff8a5c', x, y, 1.6 * s, 1 * s);
+  } else {                                               // nigiri / sashimi / omakase
+    rrect('#e9e4d4', x - 3.6 * s, y - 0.5 * s, 7.2 * s, 2.6 * s, 1.2 * s);
+    rrect(kind === 5 ? '#ffd23f' : kind === 2 ? '#ff5f5f' : '#ff8a5c', x - 4 * s, y - 2 * s, 8 * s, 2 * s, 1 * s);
+    box('rgba(255,255,255,0.5)', x - 2.5 * s, y - 1.7 * s, 4 * s, 0.4 * s);
+  }
+}
+// low-poly person: shirt colour, hat ('chef', 'cap', 'beanie'), facing
+function person(x, y, shirt, hat, bob) {
+  ell('rgba(0,0,0,0.45)', x + 1, y + 7, 5, 1.8);
+  const by = y + (bob || 0);
+  box('#2a2f3a', x - 2.5, by + 2, 2, 5); box('#22262f', x + 0.5, by + 2, 2, 5);     // legs
+  rrect(shirt, x - 4, by - 5, 8, 8, 2);                                            // body
+  box('rgba(255,255,255,0.18)', x - 4, by - 5, 3, 8);
+  ell('#f2c08a', x, by - 8, 3, 3);                                                 // head
+  if (hat === 'chef') { rrect('#fafafa', x - 3, by - 15, 6, 5, 2); box('#ddd', x - 3.2, by - 11, 6.4, 1.5); }
+  else if (hat === 'cap') { poly('#ffd23f', x - 3.4, by - 9, x + 3.4, by - 9, x + 2.6, by - 12, x - 2.6, by - 12); box('#d9a400', x - 1, by - 9.6, 6, 1.2); }
+  else if (hat === 'beanie') ell(['#ff6b6b', '#6bc6ff', '#b46bff', '#6bffb0', '#ffb46b'][Math.abs(Math.round(x)) % 5], x, by - 10, 3.2, 2.2);
+}
+
+function draw() {
+  const H = PX.H;
+  layout();
+  // --- sea ---
+  const g = ctx.createLinearGradient(0, L.sea0, 0, L.sea1);
+  g.addColorStop(0, '#041726'); g.addColorStop(1, '#0a3150');
+  box(g, 0, L.sea0, W, L.sea1 - L.sea0);
+  for (let i = 0; i < 34; i++) {                                    // drifting wave dashes
+    const x = (i * 53 + t * (8 + (i % 3) * 4)) % (W + 30) - 15, y = L.sea0 + 8 + (i * 37) % (L.pierY - L.sea0 - 24);
+    box('rgba(140,200,240,0.18)', x, y, 10 + (i % 4) * 3, 1);
+  }
+  textS('PIER', 20, L.sea0 + 4, 0.9, 'rgba(255,255,255,0.25)');
+  // pier: posts, planks
+  for (let x = 6; x < W; x += 34) { box('#2c1c10', x, L.pierY + 8, 4, L.sea1 - L.pierY - 6); }
+  box('#5a3b22', 0, L.pierY + 6, W, 8);
+  box('#8a6238', 0, L.pierY, W, 7);
+  for (let x = 0; x < W; x += 14) box('rgba(0,0,0,0.25)', x, L.pierY, 1, 7);
+  // fishers with rods and bobbers
+  for (let i = 0; i < S.fishers; i++) {
+    const x = fisherX(i), y = L.pierY - 6, p = fisherProg[i] || 0, bite = p > 0.85;
+    const bx = x - 6, byy = L.pierY - 40 - (i % 2) * 8 + (bite ? Math.sin(t * 30) * 1.5 : Math.sin(t * 3 + i) * 0.8);
+    ctx.strokeStyle = '#3a2a1a'; ctx.lineWidth = 1.2; ctx.beginPath(); ctx.moveTo(x + 2, y - 4); ctx.lineTo(x - 4, y - 22); ctx.stroke();
+    ctx.strokeStyle = 'rgba(220,230,240,0.5)'; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(x - 4, y - 22); ctx.lineTo(bx, byy); ctx.stroke();
+    ell(bite ? '#ff4d4d' : '#ff9f9f', bx, byy, 1.6, 1.6);
+    if (bite) ell('rgba(255,255,255,0.25)', bx, byy + 1, 4 + Math.sin(t * 12) * 1.5, 1.2);
+    person(x, y, '#2f6f9f', 'cap', 0);
+  }
+  // fish jumping into the crate
+  for (const j of jumps) {
+    const x = j.x0 + (L.crateX - j.x0) * j.t, y = j.y0 + (L.pierY - 8 - j.y0) * j.t - Math.sin(Math.PI * j.t) * 26;
+    fishShape(x, y, 0.8, true);
+  }
+  // crate
+  rrect('#6b4a2b', L.crateX - 14, L.pierY - 14, 28, 16, 2);
+  box('#8a6238', L.crateX - 14, L.pierY - 14, 28, 4);
+  for (let k = 0; k < Math.min(S.crate, 6); k++) fishShape(L.crateX - 8 + (k % 3) * 8, L.pierY - 15 - Math.floor(k / 3) * 3, 0.55, k % 2);
+  textS(S.crate + '/' + T.crate, L.crateX, L.pierY + 3, 0.8, S.crate >= T.crate ? '#ff6b5f' : '#e8d3b0');
+  if (S.crate >= T.crate) textS('CRATE FULL: FASTER BELT OR MORE CHEFS', W / 2, L.sea0 + 18, 0.8, '#ffb35c');
+
+  // --- belt from the crate down into the kitchen ---
+  const bTop = L.pierY + 4, bBot = L.kit0 + 30;
+  box('#1c1c22', L.beltX - 7, bTop, 14, bBot - bTop);
+  box('#2a2a33', L.beltX - 5, bTop, 10, bBot - bTop);
+  const shift = (t * 20 * beltRate()) % 6;
+  for (let y = bTop + shift; y < bBot; y += 6) box('#3a3a46', L.beltX - 5, y, 10, 1);
+  for (const f of belt) fishShape(L.beltX, bTop + (bBot - bTop) * f.p, 0.55, false);
+
+  // --- kitchen ---
+  box('#15110e', 0, L.kit0, W, L.kit1 - L.kit0);
+  for (let y = L.kit0; y < L.kit1; y += 12) for (let x = (y / 12 % 2) * 12; x < W; x += 24) box('#1b1612', x, y, 12, 12);
+  textS('KITCHEN', 32, L.kit0 + 4, 0.9, 'rgba(255,255,255,0.25)');
+  // fish bin by the belt
+  rrect('#2e3a44', L.beltX - 14, bBot, 28, 14, 3);
+  for (let k = 0; k < Math.min(S.bin, 4); k++) fishShape(L.beltX - 8 + (k % 2) * 12, bBot + 5 + Math.floor(k / 2) * 3, 0.5, k % 2);
+  textS(S.bin + '', L.beltX, bBot + 15, 0.8, '#9fb3c8');
+  for (let i = 0; i < S.chefs; i++) {
+    const p = chefPos(i), pr = chefProg[i];
+    const work = pr >= 0;
+    person(p.x, p.y, '#e8e8e8', 'chef', work ? Math.sin(t * 18) * 0.6 : 0);
+    rrect('#5a3b22', p.x + 6, p.y + 2, 24, 4, 1);                 // counter edge
+    rrect('#c9a27a', p.x + 7, p.y - 4, 22, 6, 1.5);                // cutting board
+    if (work) {
+      if (pr < 0.6) fishShape(p.x + 18, p.y - 2, 0.7, false);
+      else for (let k = 0; k < recipe().yield; k++) sushiShape(p.x + 12 + k * 6, p.y - 2, 0.65, S.recipe);
+      const ka = Math.sin(t * 16) > 0;                              // chopping knife
+      box('#cfd8e0', p.x + 10, p.y - (ka ? 9 : 5), 1.2, 5);
+      rrect('#222', p.x + 4, p.y + 10, 22, 2.5, 1);
+      rrect('#3fb6e8', p.x + 4, p.y + 10, 22 * Math.min(1, pr), 2.5, 1);
+    } else textS('...', p.x + 18, p.y - 12, 0.8, '#666');
+  }
+
+  // --- shop ---
+  box('#0f1016', 0, L.shop0, W, L.shop1 - L.shop0);
+  textS('SHOP', 20, L.shop0 + 4, 0.9, 'rgba(255,255,255,0.25)');
+  // display counter with sushi
+  rrect('#2a2238', 8 * K, L.counterY - 10, 280 * K, 16, 3);
+  rrect('rgba(160,220,255,0.12)', 10 * K, L.counterY - 18, 276 * K, 10, 2);
+  const show = Math.min(S.tray, 32);
+  for (let k = 0; k < show; k++) sushiShape(18 * K + (k % 16) * 10.5 * K, L.counterY - 6 - Math.floor(k / 16) * 5, 0.8, S.recipe);
+  textS('TRAY ' + S.tray + ' / ' + T.tray, 96 * K, L.counterY - 26, 0.8, S.tray === 0 ? '#ff6b5f' : '#9fb3c8');
+  if (S.tray >= T.tray - 3) textS('TRAY FULL: GET MORE CUSTOMERS OR TILLS', W / 2, L.shop0 + 18, 0.8, '#ffb35c');
+  textS(recipe().name + ' $' + recipe().price, W / 2, L.shop0 + 4, 0.9, '#ffd23f');
+  // tills with cashiers
+  for (let i = 0; i < S.cashiers; i++) {
+    const x = tillX(i), y = L.counterY;
+    person(x, y - 20, '#c43d6b', 'beanie', 0);                    // cashier behind the counter
+    rrect('#3a3a46', x - 8, y - 9, 16, 9, 2);                       // register on the counter
+    box('#5fd38a', x - 5, y - 7, 10, 3);
+    const till = tills[i];
+    if (till && till.c) { rrect('#222', x - 9, y + 3, 18, 2.2, 1); rrect('#ffd23f', x - 9, y + 3, 18 * Math.min(1, till.t / T.serve), 2.2, 1); }
+  }
+  // customers
+  const SHIRTS = ['#e8a33f', '#7a5cff', '#3fc48f', '#e85a5a', '#5aa8e8'];
+  for (const c of queue) {
+    const tx = c.inTill ? tillX(c.till) : qSpot(queue.indexOf(c)).x;
+    person(c.x, L.queueY, SHIRTS[c.look], null, Math.abs(c.x - tx) > 2 ? Math.sin(t * 14) : 0);
+    if (c.wait > T.patience * 0.6) textS('!', c.x, L.queueY - 26, 1, '#ff6b5f');
+  }
+  for (const c of leaving) person(c.x, L.queueY + c.dy, c.happy ? SHIRTS[c.look] : '#555', null, Math.sin(t * 14));
+
+  // boosts glow
+  if (boost.pier > 0) box('rgba(255,210,63,0.06)', 0, L.sea0, W, L.sea1 - L.sea0);
+  if (boost.kitchen > 0) box('rgba(255,210,63,0.06)', 0, L.kit0, W, L.kit1 - L.kit0);
+  if (boost.shop > 0) box('rgba(255,210,63,0.06)', 0, L.shop0, W, L.shop1 - L.shop0);
+}
+
+// ---------- screens ----------
+function setState(s) {
+  state = s;
+  $('hud').classList.toggle('on', s === 'play' || s === 'pause');
+  $('zones').classList.toggle('on', s === 'play');
+  if (s !== 'play') closeSheet();
+  if (s === 'play') { PX.show(null); PX.run(); } else { PX.halt(); PX.show(s); PX.redraw(); }
+}
+function start() {
+  // money earned while the app was closed
+  const away = Math.min(T.offlineCap, (Date.now() - (S.savedAt || Date.now())) / 1000);
+  resetRuntime();
+  setState('play');
+  if (away > 60) {
+    const got = chainRate() * away * T.offlineRate;
+    if (got >= 1) { S.money += got; S.total += got; setTimeout(() => PX.banner('WHILE YOU WERE AWAY: +' + money(got)), 300); }
+  } else if (S.total === 0) PX.banner('TAP THE SEA TO FISH FASTER');
+  persist(); refreshZones();
+}
+function showMenu() {
+  if (state === 'play' || state === 'pause') persist();
+  PX.hs.render($('hsMenu'), HS, -1, 'MENU');
+  setState('menu');
+}
+
+// ---------- upgrade sheet ----------
+function openSheet(z) {
+  sheetZone = z;
+  $('shTitle').textContent = z.toUpperCase();
+  $('sheet').classList.add('on');
+  renderSheet();
+}
+function closeSheet() { sheetZone = null; $('sheet').classList.remove('on'); }
+function renderSheet() {
+  if (!sheetZone) return;
+  $('shList').innerHTML = UPG.filter(u => u.zone === sheetZone).map(u => {
+    const max = u.max(), c = u.cost();
+    return `<div class="up"><div class="nm">${u.name()}<i>${u.info()}</i></div>` +
+      `<button data-u="${u.id}" ${max || S.money < c ? 'disabled' : ''}>${max ? 'MAX' : money(c)}</button></div>`;
+  }).join('');
+}
+function buy(id) {
+  const u = UPG.find(x => x.id === id);
+  if (!u || u.max() || S.money < u.cost()) return false;
+  S.money -= u.cost();
+  u.buy();
+  if (id !== 'recipe') PX.banner(pick(LINES[id]));
+  kick(1, 20); persist(); renderSheet(); refreshZones();
+  return true;
+}
+function refreshZones() {
+  for (const b of document.querySelectorAll('#zones button')) {
+    const z = b.dataset.z;
+    b.classList.toggle('can', UPG.some(u => u.zone === z && !u.max() && S.money >= u.cost()));
+  }
+}
+$('shList').addEventListener('click', e => { const b = e.target.closest('button'); if (b) buy(b.dataset.u); });
+$('shClose').onclick = closeSheet;
+$('zones').addEventListener('click', e => { const b = e.target.closest('button'); if (b) { if (sheetZone === b.dataset.z) closeSheet(); else openSheet(b.dataset.z); } });
+
+PX.setup({
+  tick: dt => {
+    if (state !== 'play') return;
+    tick(dt);
+    PX.hud('hMoney', money(S.money));
+    PX.hud('hRate', money(rate) + '/s');
+    PX.hud('hSub', 'FISH ' + (S.crate + S.bin + belt.length) + ' - SUSHI ' + S.tray + ' - ' + recipe().name);
+    if (sheetZone && (t * 2 | 0) !== ((t - dt) * 2 | 0)) renderSheet();
+  },
+  draw,
+  substeps: 2,
+});
+
+// ---------- input: tap a zone to speed it up for a few seconds ----------
+window.addEventListener('pointerdown', e => {
+  if (state !== 'play' || (e.target.closest && e.target.closest('button,#sheet,#zones'))) return;
+  if (sheetZone) { closeSheet(); return; }
+  layout();
+  const p = PX.toCanvas(e);
+  const z = p.y < L.sea1 ? 'pier' : p.y < L.kit1 ? 'kitchen' : p.y < L.shop1 ? 'shop' : null;
+  if (!z) return;
+  boost[z] = Math.max(boost[z], 0) + 0.6;
+  boost[z] = Math.min(boost[z], 5);
+  burst(p.x, p.y, '#ffd23f', 5);
+  if (z === 'pier') for (let i = 0; i < S.fishers; i++) fisherProg[i] = Math.min(0.99, (fisherProg[i] || 0) + 0.06);
+});
+window.addEventListener('keydown', e => {
+  if (e.key === 'p' || e.key === 'Escape') { if (state === 'play') setState('pause'); else if (state === 'pause') setState('play'); }
+});
+PX.onHidden(() => { if (state === 'play') { persist(); setState('pause'); } });
+window.addEventListener('pagehide', () => { if (state === 'play' || state === 'pause') persist(); });
+
+$('pauseBtn').onclick = () => { if (state === 'play') setState('pause'); };
+$('btnPlay').onclick = start;
+$('btnResume').onclick = () => setState('play');
+$('btnQuit').onclick = showMenu;
+$('btnReset').onclick = () => {
+  if (S.total > 0 && !confirm('Start over? Your pier and money will be gone.')) return;
+  S = FRESH(); PX.save(SAVE, S); PX.save(HS, []); showMenu();
+};
+
+PX.fit();
+layout();
+showMenu();
+window.GAME = {
+  get state() { return state; }, get S() { return S; }, get rate() { return rate; },
+  upgrades: () => UPG.map(u => ({ id: u.id, cost: u.cost(), max: u.max() })), buy, start, chainRate,
+};
+})();
+</script>
+</body>
+</html>
