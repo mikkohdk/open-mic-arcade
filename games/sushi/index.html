@@ -154,7 +154,7 @@ const money = n => '$' + fmt(n);
 
 // ---------- the world ----------
 // The pier is one tall world (sea, deck, kitchen, shop) and the camera follows the boss. Positions are feet.
-const CS = 6.4, BS = 10, SPEED = 260, PAY_TIME = 0.6, JOY_R = 40, PW = 112, PH = 58;
+const CS = 4, BS = 6, SPEED = 260, PAY_TIME = 0.6, JOY_R = 40, PW = 112, PH = 58;
 const PIER_H = 1760, SEA = 280, DECK1 = 560, KIT0 = 600, KIT1 = 1140, SHOP0 = 1160;
 const SLOT = {
   fish: [{ x: 50, y: 330 }, { x: 133, y: 330 }, { x: 216, y: 330 }, { x: 299, y: 330 }],
@@ -332,7 +332,7 @@ function tick(dt) {
     const dx = tg.x - c.x, dy = tg.y - c.y, d = Math.hypot(dx, dy), step = 150 * dt;
     if (d > step) { c.x += dx / d * step; c.y += dy / d * step; c.moving = true; }
     else { c.x = tg.x; c.y = tg.y; c.moving = false; if (!c.inTill) c.wait += dt; }
-    if (c.wait > T.patience && !c.inTill) { c.angry = true; say(pick(ANGRY), c.x, c.y - 170); }
+    if (c.wait > T.patience && !c.inTill) { c.angry = true; say(pick(ANGRY), c.x, c.y - 110); }
   }
   for (const c of queue) if (c.angry) leaving.push(c);
   queue = queue.filter(c => !c.angry);
@@ -377,8 +377,8 @@ function sell(c) {
   const got = n * r.price;
   S.tray -= n; S.money += got; S.total += got; rateAcc += got;
   if (S.view === 'pier') {
-    say('+' + money(got), c.x, c.y - 170, '#ffd23f');
-    if (Math.random() < 0.35) say(pick(HAPPY), c.x + 40, c.y - 210);
+    say('+' + money(got), c.x, c.y - 110, '#ffd23f');
+    if (Math.random() < 0.35) say(pick(HAPPY), c.x + 40, c.y - 145);
   }
   c.happy = true; leaving.push(c);
   queue.splice(queue.indexOf(c), 1);
@@ -407,7 +407,7 @@ function walkBoss(dt) {
   if (boss.pay >= 1) {
     S.money -= pd.cost;
     boss.used = pd.key; boss.pay = 0;
-    spark(boss.x, boss.y - 60, '#ffd23f', 16);
+    spark(boss.x, boss.y - 40, '#ffd23f', 16);
     pd.act();                                               // may move the boss to another view
     kick(2, 25); persist();
   }
@@ -563,10 +563,10 @@ function drawPier() {
   const SHIRTS = ['#e8a33f', '#7a5cff', '#3fc48f', '#e85a5a', '#5aa8e8'];
   for (const c of queue) list.push({ y: c.y, d: () => {
     person(c.x, c.y, SHIRTS[c.look], null, c.moving ? -Math.abs(Math.sin(t * 12)) * 1.2 : 0, CS);
-    if (c.wait > T.patience * 0.6) emo('😠', c.x, c.y - 170, 34);
+    if (c.wait > T.patience * 0.6) emo('😠', c.x, c.y - 110, 34);
   } });
   for (const c of leaving) list.push({ y: c.y, d: () => person(c.x, c.y, c.happy ? SHIRTS[c.look] : '#555', null, -Math.abs(Math.sin(t * 12)) * 1.2, CS) });
-  for (const w of retire) list.push({ y: w.y, d: () => { person(w.x, w.y, WORKER[w.k][0], WORKER[w.k][1], -Math.abs(Math.sin(t * 10)) * 1.2, CS); emo('👋', w.x + 30, w.y - 160, 34); } });
+  for (const w of retire) list.push({ y: w.y, d: () => { person(w.x, w.y, WORKER[w.k][0], WORKER[w.k][1], -Math.abs(Math.sin(t * 10)) * 1.2, CS); emo('👋', w.x + 30, w.y - 100, 34); } });
   list.push({ y: boss.y, d: drawBoss });
   list.sort((a, b) => a.y - b.y).forEach(o => o.d());
   ps.filter(bot).forEach(drawPad);
