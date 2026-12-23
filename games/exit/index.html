@@ -185,6 +185,26 @@ function randomArrow(b, r, maxLen, turnP) {
   return cells;
 }
 
+// an arrow along one edge of the board whose head turns inward; null if it does not fit
+function rimArrow(b, r) {
+  const side = Math.floor(r() * 4), horiz = side < 2;            // 0 top, 1 bottom, 2 left, 3 right
+  const span = horiz ? b.cols : b.rows, len = 2 + Math.floor(r() * 5), step = r() < 0.5 ? 1 : -1;
+  let p = Math.floor(r() * span);
+  const edgeAt = q => horiz ? [q, side === 0 ? 0 : b.rows - 1] : [side === 2 ? 0 : b.cols - 1, q];
+  const cells = [];
+  for (let i = 0; i < len; i++, p += step) {
+    const [x, y] = edgeAt(p);
+    if (!inside(b, x, y) || at(b, x, y) !== -1) return null;
+    cells.push([x, y]);
+  }
+  const [lx, ly] = cells[cells.length - 1], [ix, iy] = [[0, 1], [0, -1], [1, 0], [-1, 0]][side];
+  const hx = lx + ix, hy = ly + iy;
+  if (at(b, hx, hy) !== -1) return null;
+  cells.push([hx, hy]);
+  for (let ex = hx + ix, ey = hy + iy; inside(b, ex, ey); ex += ix, ey += iy) if (at(b, ex, ey) !== -1) return null;
+  return cells;
+}
+
 // Places arrows one at a time; each new arrow's way out is clear when it is placed,
 // so removing them in reverse order always works. Arrows that sit in earlier arrows'
 // way out are preferred, which builds long chains.
@@ -197,6 +217,13 @@ function generate(o) {
     return a;
   };
   for (const p of o.pre || []) place(p.cells, p.key);
+  const npre = b.arrows.length;                              // designed arrows are never flipped
+  // rim phase: arrows lying along the edge with the head turned inward, placed while the board is empty
+  // so their way out runs right across it. Everything placed later piles into those lanes.
+  for (let t = 0, want = Math.round((o.rim || 0) * (b.cols + b.rows) / 2); want > 0 && t < want * 6; t++) {
+    const cells = rimArrow(b, r);
+    if (cells) { place(cells); want--; }
+  }
   let fails = 0;
   while (fails < (o.maxFails || 40)) {
     let best = null, bestScore = -1;
@@ -205,9 +232,24 @@ function generate(o) {
       if (!cells) continue;
       let s = cells.length * 0.25 + r() * 0.5;
       for (const [x, y] of cells) s += lane[y * b.cols + x] * (o.chain || 1);
+      if (o.reach) {
+        // prefer a long way out across the board (edge arrows pointing inward); one pointing straight off the edge scores low
+        const [hx, hy] = cells[cells.length - 1], [dx, dy] = headDir(cells);
+        const run = dx > 0 ? b.cols - 1 - hx : dx < 0 ? hx : dy > 0 ? b.rows - 1 - hy : hy;
+        s += o.reach * (run / (dx ? b.cols : b.rows) - (run <= 1 ? 0.5 : 0));
+      }
       if (s > bestScore) { bestScore = s; best = cells; }
     }
     if (best) { place(best); fails = 0; } else fails++;
+  }
+  // flip pass: turn a free arrow round (head becomes tail) so it points back into the crowd,
+  // kept only if it is now blocked and the board still solves
+  // and any arrow whose head sits at the edge pointing straight off the board
+  if (o.flip) for (let pass = 0; pass < 3; pass++) for (const a of b.arrows) {
+    const run = exitCells(b, a).length;
+    if (a.id < npre || (blocker(b, a) && run > 2) || r() > o.flip) continue;
+    a.cells.reverse(); a.dir = headDir(a.cells);
+    if (exitCells(b, a).length <= run || !blocker(b, a) || !solve(b)) { a.cells.reverse(); a.dir = headDir(a.cells); }
   }
   return b;
 }
@@ -229,7 +271,7 @@ function keyArrowLevel(seed) {
     inner.push({ cells });
   }
   const pre = inner.concat([{ cells: purple, key: true }]);
-  return generate({ cols: C, rows: R, seed, maxLen: 9, turnP: 0.5, pre, candidates: 8, maxFails: 50 });
+  return generate({ cols: C, rows: R, seed, maxLen: 9, turnP: 0.5, pre, candidates: 8, maxFails: 50, reach: 8, flip: 0.9 });
 }
 
 // ---------- showcase: "ONION" ----------
@@ -253,7 +295,7 @@ function onionLevel(seed) {
   pre.push({ cells: [[8, 18], [8, 17], [8, 16], [8, 15]] });
   pre.push({ cells: [[8, 14], [8, 13], [8, 12], [8, 11], [8, 10]] });
   pre.push({ cells: [[11, 18], [10, 18], [9, 18], [9, 17], [9, 16], [9, 15], [9, 14], [9, 13], [9, 12], [9, 11], [9, 10]] });
-  return generate({ cols: C, rows: R, seed, maxLen: 8, turnP: 0.5, pre: pre.concat(rings), candidates: 8, maxFails: 50 });
+  return generate({ cols: C, rows: R, seed, maxLen: 8, turnP: 0.5, pre: pre.concat(rings), candidates: 8, maxFails: 50, reach: 8, flip: 0.9 });
 }
 
 // ---------- showcase: "DOUBLE ACT" ----------
@@ -277,7 +319,7 @@ function doubleActLevel(seed) {
     botIn.push({ cells });
   }
   const pre = botIn.concat([{ cells: bot, key: true }], topIn, [{ cells: top, key: true }]);
-  return generate({ cols: C, rows: R, seed, maxLen: 9, turnP: 0.5, pre, candidates: 8, maxFails: 50 });
+  return generate({ cols: C, rows: R, seed, maxLen: 9, turnP: 0.5, pre, candidates: 8, maxFails: 50, reach: 8, flip: 0.9 });
 }
 
 // ---------- showcase: "THE CURTAIN" ----------
@@ -299,7 +341,7 @@ function curtainLevel(seed) {
     }
   }
   pre.push({ cells: curtain, key: true });
-  return generate({ cols: C, rows: R, seed, maxLen: 7, turnP: 0.5, pre, candidates: 8, maxFails: 50 });
+  return generate({ cols: C, rows: R, seed, maxLen: 7, turnP: 0.5, pre, candidates: 8, maxFails: 50, reach: 8, flip: 0.9 });
 }
 
 // ---------- levels ----------
@@ -319,7 +361,10 @@ const showOf = n => (n > 0 && n % 5 === 0) ? SHOWS[(n / 5 - 1) % SHOWS.length] :
 function levelSpec(n) {
   const cols = Math.min(23, 6 + n), rows = Math.min(31, Math.round(cols * 1.38));
   return { cols, rows, maxLen: Math.min(14, 3 + Math.floor(n * 0.8)), turnP: Math.min(0.55, 0.3 + n * 0.02),
-           chain: Math.min(4, 0.6 + n * 0.12), tries: n < 3 ? 1 : n < 10 ? 4 : 8 };
+           chain: Math.min(4, 0.6 + n * 0.12), tries: n < 3 ? 1 : n < 10 ? 4 : 8, candidates: 16,
+           // harder from level 3: long ways out, inward-pointing rim, free arrows turned back into the crowd
+           reach: n < 3 ? 0 : Math.min(20, 3 * n), rim: n < 3 ? 0 : Math.min(0.7, 0.1 + n * 0.08),
+           flip: n < 3 ? 0 : Math.min(0.9, 0.2 + n * 0.1) };
 }
 function buildLevel(n) {
   const sh = showOf(n);
@@ -328,7 +373,7 @@ function buildLevel(n) {
   let best = null, bestDepth = -1;
   for (let t = 0; t < s.tries; t++) {
     const b = generate({ ...s, seed: n * 7919 + t * 104729 });
-    const d = depth(b);
+    const d = depth(b) + b.arrows.length * 0.15;            // deep, but not a near-empty board
     if (d > bestDepth) { bestDepth = d; best = b; }
   }
   return best;
