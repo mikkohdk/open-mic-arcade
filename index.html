@@ -63,14 +63,27 @@ const GAMES = [
   { id: 'haitari', name: 'HAITARIUKKO', desc: 'Fold the paper, draw your part in secret, pass the phone. Unfold and laugh.',
     tag: 'PASS AND PLAY - 2+ PLAYERS', icon: ['wwwwwww', 'w.sss.w', 'wwwwwww', 'w.rrr.w', 'wwwwwww', 'w.n.n.w', 'wwwwwww'] },
 ];
-const VERSION = 'v14 - 2026-12-23';   // keep in step with CACHE in sw.js
+const VERSION = 'v15 - 2026-12-23';   // keep in step with CACHE in sw.js
+
+// popularity: every launch from this list counts; old launches fade (half weight after 30 days).
+// Most played on top, ties keep the order above.
+const PLAYS = 'oma.plays', HALF = 30 * 864e5;
+let plays = {};
+try { plays = JSON.parse(localStorage.getItem(PLAYS)) || {}; } catch (e) {}
+const score = id => { const p = plays[id]; return p ? p.n * Math.pow(0.5, (Date.now() - p.t) / HALF) : 0; };
+function played(id) {
+  plays[id] = { n: score(id) + 1, t: Date.now() };
+  try { localStorage.setItem(PLAYS, JSON.stringify(plays)); } catch (e) {}
+}
+const order = GAMES.map((g, i) => ({ g, i, s: score(g.id) })).sort((a, b) => b.s - a.s || a.i - b.i).map(o => o.g);
 
 const list = $('list');
 list.style.cssText = 'display:flex;flex-direction:column;gap:10px;width:100%;align-items:center';
-for (const g of GAMES) {
+for (const g of order) {
   const a = document.createElement('a');
   a.className = 'game';
   a.href = 'games/' + g.id + '/index.html';
+  a.addEventListener('click', () => played(g.id));
   const ic = sprite(g.icon);
   const big = document.createElement('canvas');
   big.width = 14; big.height = 14;

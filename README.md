@@ -34,7 +34,7 @@ update 20 times per second. Nothing runs on menus or the pause screen, or when t
 ## Files
 | Path | Purpose |
 |---|---|
-| `index.html` | arcade picker screen |
+| `index.html` | arcade picker screen; sorts the games by how often you open them on this device (older plays fade, half weight after 30 days) |
 | `games/<name>/index.html` | one game each |
 | `shared/pixel.js`, `shared/arcade.css` | shared engine (font, sprites, loop, effects, high scores) used by Train, Hold-Out, Breakout, Pinball and Flyer Wars. A game can set `<html data-w="300">` for a wider canvas and `data-hd="1"` to draw at full screen resolution with a clean font |
 | `sw.js` | offline cache. network first, cache when offline. **Bump `CACHE` and `VERSION` (picker) after every change**; the version shows at the bottom of the picker |
