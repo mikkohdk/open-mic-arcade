@@ -13,6 +13,7 @@ Four pixel-art games set in the world of open-mic comedy. One web app that insta
 | **Sushi Pier** | Idle tycoon with big characters and almost no text. Drag anywhere to walk the boss through a tall pier (sea, deck, kitchen, shop; the camera follows him) and stand on a gold spot to buy it. Level 1: hire the crew, each empty spot shows a ghost of who will stand there. Level 2: replace every worker with a robot (3x faster). Level 3: a globe spot opens a world map where you open and star up branches in 8 cities. Saves itself and earns at half speed for up to 2 h while closed. |
 | **Exit Stage Left** | Arrow-escape puzzle. Tap an arrow and it slides out the way its head points, if nothing is in the way; a bump costs one of 3 lives. Every level is generated so it can always be solved, and bigger levels build longer chains. From level 3 the rim arrows tend to point inward and most arrows start blocked. Every 5th level is a designed stage, in turn: KEY ARROW, ONION, DOUBLE ACT and THE CURTAIN. Hint and Restart in the top bar. White board, its own look. |
 | **Haitariukko** | Pass-and-play drawing for 2+ players on one phone. Each player draws one part of a figure (3, 4, 6 or 9 folds) seeing only the guide lines of the previous part; the paper unfolds at the end. Smooth drawing, not pixel art. |
+| **Board Game Bank** | Money for a board game (made for Modern Art) on everyone's phone. The banker makes a game and sets the starting money; players join with the 5-letter code, the QR code or a WhatsApp link. Pay another player or the bank, or ask the bank for money (the banker says yes or no). Everyone sees their own balance and the last 3 moves, nothing more; all balances show at the end. **Needs internet**: the only game that does not work in airplane mode. |
 
 On a PC: arrow keys or A/D, P to pause. Space launches in Breakout and Pinball (Z/M or arrows flip), keys 1-4 pick comedians in Hold-Out, and keys 1-5 pick gadgets in Flyer Wars.
 
@@ -37,8 +38,10 @@ update 20 times per second. Nothing runs on menus or the pause screen, or when t
 | `index.html` | arcade picker screen; sorts the games by how often you open them on this device (older plays fade, half weight after 30 days) |
 | `games/<name>/index.html` | one game each |
 | `shared/pixel.js`, `shared/arcade.css` | shared engine (font, sprites, loop, effects, high scores) used by Train, Hold-Out, Breakout, Pinball and Flyer Wars. A game can set `<html data-w="300">` for a wider canvas and `data-hd="1"` to draw at full screen resolution with a clean font |
+| `games/bank/net.js` | Board Game Bank's network and ledger. Phones talk through two free public MQTT relays (HiveMQ, EMQX) over secure WebSockets, no account; the banker's phone keeps the ledger and publishes it as a retained message under `oma-bank-1/<code>/state`, players send requests to `.../req` and repeat them until the ledger lists them as done. Anyone who knows the code could read the messages |
+| `shared/qrcode.js` | QR code generator (Kazuhiko Arase, MIT licence) for the bank's invite |
 | `sw.js` | offline cache. network first, cache when offline. **Bump `CACHE` and `VERSION` (picker) after every change**; the version shows at the bottom of the picker |
 | `manifest.webmanifest`, `icon-*.png` | home-screen app settings and icon |
 
 Each game has a `T` object at the top of its script with the difficulty settings.
-Rush, Haitariukko and Exit Stage Left are self-contained and don't use the shared engine. Haitariukko's Carnival caricature button only works inside claude.ai, so it stays hidden here.
+Rush, Haitariukko, Exit Stage Left and Board Game Bank are self-contained and don't use the shared engine. Haitariukko's Carnival caricature button only works inside claude.ai, so it stays hidden here.

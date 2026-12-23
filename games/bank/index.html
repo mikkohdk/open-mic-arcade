@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="icon" href="../../icon-180.png">
+<title>Board Game Bank</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+html,body{margin:0;min-height:100%;background:#000;color:#eee;font:17px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif}
+body{padding:env(safe-area-inset-top) 0 0}
+.screen{max-width:480px;margin:0 auto;padding:20px 18px 150px;display:flex;flex-direction:column;gap:14px}
+h1{margin:10px 0 0;font-size:38px;line-height:1.05;color:#ffd23f;letter-spacing:1px;text-align:center}
+h2{margin:0;font-size:22px;color:#ffd23f}
+.sub{color:#888;font-size:15px;text-align:center;margin:0}
+input{font:inherit;font-size:22px;width:100%;padding:12px 14px;border-radius:12px;border:2px solid #333;background:#111;color:#fff}
+input:focus{outline:none;border-color:#ffd23f}
+#codeIn{text-transform:uppercase;letter-spacing:6px;text-align:center;font-weight:800}
+button,.btn{font:inherit;font-weight:800;font-size:19px;min-height:56px;border-radius:14px;border:2px solid #333;background:#151515;color:#eee;
+  padding:0 16px;cursor:pointer;text-decoration:none;display:flex;align-items:center;justify-content:center;gap:8px}
+button:active,.btn:active{transform:translateY(2px)}
+button.go{background:#ffd23f;color:#000;border-color:#ffd23f}
+button.ok{background:#1fbf5f;color:#000;border-color:#1fbf5f}
+button.no{background:#3a1414;color:#ff8080;border-color:#5a2020}
+button:disabled{opacity:.35}
+.row{display:flex;gap:10px}.row>*{flex:1}
+.or{color:#555;text-align:center;font-size:14px}
+.err{color:#ff6b6b;text-align:center;min-height:1.4em;margin:0}
+.card{background:#0d0d0d;border:2px solid #222;border-radius:16px;padding:14px}
+.code{font-size:46px;font-weight:900;letter-spacing:10px;text-align:center;color:#fff}
+#qr{background:#fff;border-radius:12px;padding:10px;width:220px;margin:6px auto;display:block}
+#qr svg{display:block;width:100%;height:auto}
+.players{display:flex;flex-direction:column;gap:6px}
+.players div{display:flex;justify-content:space-between;font-size:19px;padding:6px 2px;border-bottom:1px solid #1c1c1c}
+.tag{color:#ffd23f;font-size:13px;font-weight:800}
+#me{text-align:center;color:#aaa;font-size:18px;margin-top:8px}
+#bal{text-align:center;font-size:52px;font-weight:900;color:#fff;letter-spacing:-1px;line-height:1.1;transition:color .3s}
+#bal.up{color:#1fbf5f}#bal.down{color:#ff8a5c}
+#flash{text-align:center;font-size:22px;font-weight:800;min-height:1.4em;color:#1fbf5f}
+.ask{display:flex;align-items:center;gap:10px}
+.ask .who{flex:1;font-size:19px}.ask .who b{color:#ffd23f}
+.ask button{min-height:48px;padding:0 14px}
+#wait{color:#ffd23f;text-align:center;font-size:16px;white-space:pre-line}
+#net{position:fixed;top:calc(env(safe-area-inset-top) + 8px);right:10px;font-size:12px;color:#666;display:flex;align-items:center;gap:6px}
+#net i{width:10px;height:10px;border-radius:50%;background:#555;display:inline-block}
+#net.on i{background:#1fbf5f}#net.off i{background:#ff4d4d}
+#ticker{position:fixed;left:0;right:0;bottom:0;background:#0b0b0b;border-top:2px solid #222;padding:8px 16px calc(env(safe-area-inset-bottom) + 10px)}
+#ticker div{max-width:480px;margin:0 auto;font-size:16px;color:#ccc;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:3px 0}
+#ticker div:first-child{color:#fff;font-weight:700}
+#ticker div:nth-child(3){color:#777}
+#ticker .a{color:#ffd23f}
+.ov{position:fixed;inset:0;background:rgba(0,0,0,.85);display:flex;align-items:flex-end;justify-content:center;z-index:5}
+.sheet{background:#111;border-top:2px solid #333;border-radius:20px 20px 0 0;width:100%;max-width:480px;max-height:92%;overflow:auto;
+  padding:18px 18px calc(env(safe-area-inset-bottom) + 18px);display:flex;flex-direction:column;gap:12px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{flex:1 1 30%;min-height:48px;font-size:17px}
+.chips button.sel{background:#ffd23f;color:#000;border-color:#ffd23f}
+#amt{font-size:34px;font-weight:900;text-align:center}
+#toast{position:fixed;left:50%;top:40%;transform:translate(-50%,-50%);background:#222;border:2px solid #ffd23f;color:#fff;font-size:22px;font-weight:800;
+  padding:16px 22px;border-radius:16px;z-index:9;text-align:center;pointer-events:none;transition:opacity .3s;opacity:0}
+#toast.on{opacity:1}
+.rank div{font-size:22px}
+.small{font-size:15px;min-height:44px}
+</style>
+</head>
+<body>
+<div id="net"><span id="netTxt"></span><i></i></div>
+
+<!-- start: make or join a game -->
+<section class="screen" id="home">
+  <h1>BOARD GAME<br>BANK</h1>
+  <p class="sub">Paper money for your board game, on everyone's phone.</p>
+  <input id="nameIn" maxlength="12" placeholder="Your name" autocomplete="off" autocapitalize="characters">
+  <button class="go" id="newBtn">🏦 NEW GAME (I'M THE BANKER)</button>
+  <div class="or">or join a game</div>
+  <input id="codeIn" maxlength="5" placeholder="CODE" autocomplete="off" autocapitalize="characters">
+  <button id="joinBtn">JOIN</button>
+  <p class="err" id="homeErr"></p>
+  <a class="btn small" href="../../index.html">ARCADE</a>
+  <p class="sub">Needs internet. Phones talk through a free public relay, so keep the code among friends.</p>
+</section>
+
+<!-- lobby: waiting for the banker to start -->
+<section class="screen" id="lobby" hidden>
+  <h2 id="lobbyTitle">Waiting for players</h2>
+  <div id="inviteBox"></div>
+  <div class="card"><div class="tag">PLAYERS</div><div class="players" id="lobbyPlayers"></div></div>
+  <div id="hostStart" class="card" hidden>
+    <div class="tag">STARTING MONEY FOR EVERYONE</div>
+    <input id="startIn" inputmode="numeric" value="100 000 €">
+    <div style="height:10px"></div>
+    <button class="go" id="startBtn">START THE GAME</button>
+    <p class="sub" style="margin-top:10px">Keep this phone awake during the game. Payments wait while it sleeps.</p>
+  </div>
+  <p class="sub" id="lobbyWait">The banker starts the game.</p>
+  <button class="small" id="lobbyLeave">LEAVE</button>
+</section>
+
+<!-- the game -->
+<section class="screen" id="game" hidden>
+  <div id="me"></div>
+  <div id="bal">0 €</div>
+  <div id="flash"></div>
+  <div class="row"><button class="go" id="payBtn">PAY</button><button id="askBtn">GET FROM BANK</button></div>
+  <div id="wait"></div>
+  <div id="asks" class="card" hidden><div class="tag">PLAYERS ASKING THE BANK</div><div id="askList"></div></div>
+  <div class="row" style="margin-top:20px"><button class="small" id="inviteBtn">INVITE</button><button class="small" id="endBtn">END GAME</button></div>
+</section>
+
+<!-- the end: everyone's money is shown -->
+<section class="screen" id="over" hidden>
+  <h1>GAME OVER</h1>
+  <div class="card rank" id="rank"></div>
+  <button class="go" id="overBtn">DONE</button>
+</section>
+
+<div id="ticker" hidden></div>
+
+<div class="ov" id="sheet" hidden>
+  <div class="sheet">
+    <h2 id="sheetTitle">Pay</h2>
+    <div id="toBox"><div class="tag">TO</div><div class="chips" id="toChips"></div></div>
+    <input id="amt" inputmode="numeric" placeholder="0 €" autocomplete="off">
+    <div class="chips" id="addChips"></div>
+    <button class="go" id="sheetGo" disabled>PAY</button>
+    <button class="small" id="sheetCancel">CANCEL</button>
+  </div>
+</div>
+
+<div class="ov" id="inviteOv" hidden>
+  <div class="sheet"><div id="inviteBox2"></div><button class="small" id="inviteClose">CLOSE</button></div>
+</div>
+
+<div id="toast"></div>
+
+<script src="../../shared/qrcode.js"></script>
+<script src="net.js"></script>
+<script>
+(() => {
+'use strict';
+const $ = id => document.getElementById(id);
+const SAVE = 'oma.bank', NAME = 'oma.bank.name';
+const money = n => String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, ' ') + ' €';
+const num = s => parseInt(String(s).replace(/\D/g, ''), 10) || 0;
+const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+
+let G = null;            // { code, pid, name, host, ledger (banker only), pending: [requests] }
+let L = null;            // the latest ledger we know
+let net = null, lastState = 0, shownBal = null, lastBeat = 0;
+try { G = JSON.parse(localStorage.getItem(SAVE)); } catch (e) {}
+const persist = () => { try { G ? localStorage.setItem(SAVE, JSON.stringify(G)) : localStorage.removeItem(SAVE); } catch (e) {} };
+const topic = k => BANK.PREFIX + G.code + '/' + k;
+const link = () => location.origin + location.pathname + '?join=' + G.code;
+
+// ---------- network ----------
+function connect() {
+  if (net) net.stop();
+  net = BANK.Net(onMsg, n => { showNet(); if (n && G && G.host) publish(); if (n) resend(); });
+  if (G.host) net.sub(topic('req')); else net.sub(topic('state'));
+  showNet();
+}
+function onMsg(t, m) {
+  if (!G || !m) return;
+  let o; try { o = JSON.parse(m); } catch (e) { return; }
+  if (G.host && t === topic('req')) { if (BANK.apply(G.ledger, o)) changed(); return; }
+  if (!G.host && t === topic('state') && o.code === G.code) {
+    if (L && o.seq < L.seq && o.host === L.host) return;           // an older copy from the other relay
+    L = o; lastState = Date.now(); settle(); render();
+  }
+}
+function publish() { if (net && G.host) net.pub(topic('state'), JSON.stringify(G.ledger), true); lastBeat = Date.now(); }
+function changed() { G.ledger.seq++; L = G.ledger; persist(); publish(); render(); }
+// a player's request goes out again every few seconds until the ledger lists it as done
+function request(q) {
+  q.rid = BANK.newId(); q.pid = G.pid;
+  if (G.host) { BANK.apply(G.ledger, q); changed(); result(q, (G.ledger.done.find(d => d[0] === q.rid) || [])[1]); return; }
+  G.pending.push(q); persist(); resend(); render();
+}
+function resend() { if (G && !G.host && net) G.pending.forEach(q => net.pub(topic('req'), JSON.stringify(q), false)); }
+function settle() {
+  const before = G.pending.length;
+  G.pending = G.pending.filter(q => {
+    const d = L.done.find(x => x[0] === q.rid);
+    if (d) result(q, d[1]);
+    return !d;
+  });
+  if (G.pending.length !== before) persist();
+}
+function result(q, r) {
+  if (q.type === 'join') return;
+  if (r === 'ok') toast(q.type === 'pay' ? 'Paid ✓' : 'Money from the bank ✓');
+  else if (r === 'short') toast('Not enough money');
+  else if (r === 'no') toast('The bank said no');
+  else if (r === 'ended') toast('The game is over');
+  else if (r) toast('That did not work');
+}
+setInterval(() => {
+  if (!G) return;
+  if (G.host && Date.now() - lastBeat > 20000) publish();          // the retained ledger doubles as a heartbeat
+  if (!G.host && G.pending.length) resend();
+  showNet();
+}, 3000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && net) { net.wake(); if (G && G.host) publish(); resend(); } });
+
+function showNet() {
+  const el = $('net');
+  if (!G || !net) { el.className = ''; $('netTxt').textContent = ''; return; }
+  const up = net.up;
+  const away = !G.host && L && L.started && !L.ended && Date.now() - lastState > 50000;
+  el.className = up && !away ? 'on' : 'off';
+  $('netTxt').textContent = !up ? 'NO CONNECTION' : away ? 'BANKER AWAY' : G.host ? 'BANK OPEN' : 'ONLINE';
+}
+
+// ---------- screens ----------
+function show(id) { ['home', 'lobby', 'game', 'over'].forEach(s => { $(s).hidden = s !== id; }); }
+function me() { return L && L.players.find(p => p.id === G.pid); }
+function render() {
+  if (!G) { show('home'); $('ticker').hidden = true; showNet(); return; }
+  if (!L || !me()) {                                                // still joining
+    show('lobby'); $('lobbyTitle').textContent = 'Joining ' + G.code + '…';
+    $('inviteBox').innerHTML = ''; $('lobbyPlayers').innerHTML = '<div>…</div>'; $('hostStart').hidden = true;
+    $('lobbyWait').textContent = net && net.up ? 'Looking for the banker. Is the code right?' : 'Connecting…';
+    $('ticker').hidden = true; return;
+  }
+  if (L.ended) { showOver(); return; }
+  if (!L.started) {
+    show('lobby'); $('lobbyTitle').textContent = G.host ? 'Invite the players' : 'You are in!';
+    if (G.host) invite($('inviteBox')); else $('inviteBox').innerHTML = '';
+    $('lobbyPlayers').innerHTML = L.players.map(p => '<div><span>' + esc(p.name) + '</span>' + (p.id === L.host ? '<span class="tag">BANKER</span>' : '') + '</div>').join('');
+    $('hostStart').hidden = !G.host; $('lobbyWait').hidden = G.host;
+    $('lobbyWait').textContent = 'The banker starts the game.';
+    $('ticker').hidden = true; return;
+  }
+  show('game');
+  const m = me();
+  $('me').textContent = m.name + (G.host ? ' · BANKER' : '');
+  if (shownBal !== null && m.bal !== shownBal) {
+    const d = m.bal - shownBal, el = $('bal');
+    el.className = d > 0 ? 'up' : 'down';
+    $('flash').textContent = (d > 0 ? '+' : '−') + money(Math.abs(d));
+    $('flash').style.color = d > 0 ? '#1fbf5f' : '#ff8a5c';
+    clearTimeout(render.ft); render.ft = setTimeout(() => { el.className = ''; $('flash').textContent = ''; }, 2500);
+  }
+  shownBal = m.bal; $('bal').textContent = money(m.bal);
+  // what we are waiting for
+  const w = G.host ? [] : G.pending.filter(q => q.type !== 'join');
+  $('wait').textContent = w.map(q => q.type === 'pay'
+    ? 'Paying ' + money(q.amt) + ' to ' + nameOf(q.to) + '…'
+    : (L.asks.some(a => a.rid === q.rid) ? 'Waiting for the banker: ' : 'Asking ') + money(q.amt) + '…').join('\n');
+  // banker: approvals
+  $('asks').hidden = !G.host || !L.asks.length;
+  if (G.host) $('askList').innerHTML = L.asks.map(a => '<div class="ask"><div class="who"><b>' + esc(nameOf(a.pid)) + '</b> asks<br>' + money(a.amt) +
+    '</div><button class="ok" data-yes="' + a.rid + '">YES</button><button class="no" data-no="' + a.rid + '">NO</button></div>').join('<div style="height:8px"></div>');
+  $('inviteBtn').hidden = $('endBtn').hidden = false;
+  $('endBtn').textContent = G.host ? 'END GAME' : 'LEAVE';
+  // ticker: the last three moves, nothing more
+  $('ticker').hidden = false;
+  $('ticker').innerHTML = L.ticker.length ? L.ticker.map(x => '<div>' + esc(x.from) + ' → ' + esc(x.to) + ' <span class="a">' + money(x.amt) + '</span></div>').join('')
+                                          : '<div style="color:#666">No money has moved yet</div>';
+  showNet();
+}
+const nameOf = id => id === 'BANK' ? 'BANK' : ((L && L.players.find(p => p.id === id)) || { name: '?' }).name;
+function showOver() {
+  show('over'); $('ticker').hidden = true;
+  const ps = L.players.slice().sort((a, b) => b.bal - a.bal);
+  $('rank').innerHTML = ps.map((p, i) => '<div class="players"><div><span>' + (i ? (i + 1) + '. ' : '🏆 ') + esc(p.name) + '</span><span>' + money(p.bal) + '</span></div></div>').join('');
+}
+function invite(box) {
+  let svg = '';
+  try { const q = qrcode(0, 'M'); q.addData(link()); q.make(); svg = q.createSvgTag({ cellSize: 6, margin: 2, scalable: true }); } catch (e) {}
+  box.innerHTML = '<div class="card" style="text-align:center"><div class="tag">GAME CODE</div><div class="code">' + G.code + '</div>' +
+    '<div id="qr">' + svg + '</div><div class="sub">Scan with the camera, or send the link:</div><div style="height:10px"></div>' +
+    '<div class="row"><button data-share="wa">WHATSAPP</button><button data-share="more">' + (navigator.share ? 'SHARE…' : 'COPY LINK') + '</button></div></div>';
+}
+document.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (b.dataset.share === 'wa') location.href = 'https://wa.me/?text=' + encodeURIComponent('Join my board game bank: ' + link());
+  else if (b.dataset.share === 'more') {
+    if (navigator.share) navigator.share({ title: 'Board Game Bank', text: 'Join my board game bank, code ' + G.code, url: link() }).catch(() => {});
+    else navigator.clipboard && navigator.clipboard.writeText(link()).then(() => toast('Link copied'));
+  }
+  else if (b.dataset.yes || b.dataset.no) { if (BANK.decide(G.ledger, b.dataset.yes || b.dataset.no, !!b.dataset.yes)) changed(); }
+});
+
+// ---------- start, join, leave ----------
+$('nameIn').value = localStorage.getItem(NAME) || '';
+function myName() {
+  const n = $('nameIn').value.trim().toUpperCase().slice(0, 12);
+  if (!n) { $('homeErr').textContent = 'Type your name first'; $('nameIn').focus(); return null; }
+  localStorage.setItem(NAME, n); return n;
+}
+$('newBtn').onclick = () => {
+  const name = myName(); if (!name) return;
+  const pid = BANK.newId(), code = BANK.newCode();
+  G = { code, pid, name, host: true, ledger: BANK.newLedger(code, pid, name), pending: [] };
+  L = G.ledger; persist(); connect(); render();
+};
+function join(code) {
+  const name = myName(); if (!name) return;
+  code = code.toUpperCase().replace(/[^A-Z0-9]/g, '');
+  if (code.length !== 5) { $('homeErr').textContent = 'The code has 5 letters'; return; }
+  G = { code, pid: BANK.newId(), name, host: false, pending: [] }; L = null; shownBal = null;
+  persist(); connect(); request({ type: 'join', name });
+}
+$('joinBtn').onclick = () => join($('codeIn').value);
+$('codeIn').addEventListener('keydown', e => { if (e.key === 'Enter') join($('codeIn').value); });
+function leave() { if (net) net.stop(); net = null; G = null; L = null; shownBal = null; persist(); render(); }
+$('lobbyLeave').onclick = () => {
+  if (G && G.host) { if (!confirm('Close this game?')) return; G.ledger.ended = true; changed(); }
+  leave();
+};
+$('overBtn').onclick = leave;
+$('endBtn').onclick = () => {
+  if (G.host) { if (confirm('End the game and show everyone\'s money?')) { G.ledger.ended = true; changed(); } }
+  else if (confirm('Leave this game on this phone?')) leave();
+};
+$('startIn').addEventListener('input', e => { const n = num(e.target.value); e.target.value = n ? money(n) : ''; });
+$('startBtn').onclick = () => { if (BANK.startGame(G.ledger, num($('startIn').value) || 100000)) changed(); };
+$('inviteBtn').onclick = () => { invite($('inviteBox2')); $('inviteOv').hidden = false; };
+$('inviteClose').onclick = () => { $('inviteOv').hidden = true; };
+
+// ---------- the pay / ask sheet ----------
+let mode = 'pay', to = null;
+function openSheet(m) {
+  mode = m; to = null; $('amt').value = '';
+  $('sheetTitle').textContent = m === 'pay' ? 'Pay' : 'Get money from the bank';
+  $('toBox').hidden = m !== 'pay';
+  const others = L.players.filter(p => p.id !== G.pid);
+  $('toChips').innerHTML = others.map(p => '<button data-to="' + p.id + '">' + esc(p.name) + '</button>').join('') + '<button data-to="BANK">🏦 BANK</button>';
+  $('addChips').innerHTML = [1000, 5000, 10000, 50000, 100000].map(v => '<button data-add="' + v + '">+' + money(v).replace(' €', '') + '</button>').join('') + '<button data-add="0">CLEAR</button>';
+  $('sheet').hidden = false; check();
+}
+function check() {
+  const a = num($('amt').value), m = me();
+  const short = mode === 'pay' && m && a > m.bal;
+  $('sheetGo').disabled = !a || short || (mode === 'pay' && !to);
+  $('sheetGo').textContent = short ? 'NOT ENOUGH MONEY' : mode === 'pay'
+    ? 'PAY ' + (a ? money(a) : '') + (to ? ' TO ' + nameOf(to) : '')
+    : 'ASK ' + (a ? money(a) : '') + (G.host ? '' : ' FROM THE BANK');
+}
+$('toChips').addEventListener('click', e => {
+  const b = e.target.closest('button[data-to]'); if (!b) return;
+  to = b.dataset.to; [...$('toChips').children].forEach(c => c.classList.toggle('sel', c === b)); check();
+});
+$('addChips').addEventListener('click', e => {
+  const b = e.target.closest('button[data-add]'); if (!b) return;
+  const v = +b.dataset.add, a = v ? num($('amt').value) + v : 0;
+  $('amt').value = a ? money(a) : ''; check();
+});
+$('amt').addEventListener('input', e => { const n = num(e.target.value); e.target.value = n ? money(n) : ''; check(); });
+$('payBtn').onclick = () => openSheet('pay');
+$('askBtn').onclick = () => openSheet('ask');
+$('sheetCancel').onclick = () => { $('sheet').hidden = true; };
+$('sheetGo').onclick = () => {
+  const a = num($('amt').value); if (!a) return;
+  $('sheet').hidden = true;
+  request(mode === 'pay' ? { type: 'pay', to, amt: a } : { type: 'ask', amt: a });
+};
+
+function toast(t) { const el = $('toast'); el.textContent = t; el.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => el.classList.remove('on'), 1800); }
+
+// ---------- boot ----------
+const joinCode = new URLSearchParams(location.search).get('join');
+if (joinCode) history.replaceState(null, '', location.pathname);
+if (G && joinCode && G.code !== joinCode.toUpperCase()) G = null;   // a new invite wins over an old game
+if (G) { if (G.host) L = G.ledger; connect(); if (!G.host && !G.pending.some(q => q.type === 'join')) request({ type: 'join', name: G.name }); }
+else if (joinCode) {
+  $('codeIn').value = joinCode.toUpperCase();
+  if ($('nameIn').value) join(joinCode); else $('nameIn').focus();
+}
+render();
+window.BANKUI = { get G() { return G; }, get L() { return L; } };
+})();
+</script>
+</body>
+</html>
