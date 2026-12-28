@@ -24,7 +24,7 @@
 
 <div class="ov on" id="menu">
   <h1>HECKLER<br>HOLD-OUT</h1>
-  <p>Hecklers are rushing the stage. Pick a comedian at the bottom, then tap a square to place them. Hosts earn laughs, Punsters and Roasters fire jokes, Doormen block. Don't let hecklers reach the stage.</p>
+  <p>Hecklers are rushing the stage. Pick a comedian at the bottom, then tap a square to place them. Hosts earn laughs, Punsters and Roasters fire jokes, Doormen block. Hecklers come in waves, ending in a HUGE WAVE. Every 5th level is Open Mic Night: no laughs, free random comedians.</p>
   <button class="b" id="btnCont">CONTINUE: LEVEL 2</button>
   <button class="b alt" id="btnNew">NEW RUN (LEVEL 1)</button>
   <a class="b alt" href="../../index.html">ARCADE</a>
@@ -68,9 +68,12 @@ const HS = 'oma.holdout.hs', UNLOCK = 'oma.holdout.unlocked';
 // ---------- tuning ----------
 const T = {
   hearts: 3,            // per level
-  startLaughs: 100,
-  passiveLaughs: 2,     // laughs per second for free
-  killLaughs: 5,
+  startLaughs: 85,
+  passiveLaughs: 1.4,   // laughs per second for free
+  killLaughs: 4,
+  hostEvery: 8, hostPay: 25,
+  waveGap: 6,           // seconds of breather between waves
+  beltEvery: 3.2,       // Open Mic Night: a free comedian card this often
   hpGrowth: 1.22,       // heckler toughness per level
   firstSpawn: 7,        // seconds to set up before the first heckler
 };
@@ -86,6 +89,8 @@ const HROWS = {
   normal: ['.ggg.', '.fff.', 'rrrrr', 'frrrf', '.rrr.', '.d.d.', '.d..d'],
   drunk:  ['.ggg.', '.fff.', 'yyyyy', 'fyyyf', '.yyy.', '.d.d.', '.d..d'],
   big:    ['..ggg..', '..fff..', '.rrrrr.', 'rrrrrrr', 'frrrrrf', '.rrrrr.', '.dd.dd.', '.dd.dd.'],
+  jumper: ['.kkk.', '.fff.', 'lllll', 'flllf', '.lll.', 'd...d', '.....'],
+  phone:  ['.ggg.', '.fff.', 'rrsww', 'frsww', '.rrr.', '.d.d.', '.d..d'],
   boss:   ['....ggggggg....', '...gfffffffg...', '...fkkkfkkkf...', '...fffffffff...', '...fffdddfff...',
            '....fffffff....', '..pppppwppppp..', '.ppppppwpppppp.', 'pppppppwppppppp', 'ff.ppppwpppp.ff',
            'ff.ppppwpppp.ff', '...ppppppppp...', '...ppp...ppp...', '...ppp...ppp...', '...ggg...ggg...'],
@@ -104,6 +109,8 @@ const HECK = {   // base hp, speed px/s, damage per second to a comedian
   normal: { hp: 24,  spd: 9,  dps: 6 },
   drunk:  { hp: 14,  spd: 17, dps: 4 },
   big:    { hp: 80,  spd: 5,  dps: 12 },
+  jumper: { hp: 20,  spd: 11, dps: 5, jumps: 1 },     // hops over the first comedian in its way
+  phone:  { hp: 30,  spd: 8,  dps: 6, armor: 4 },     // filming you: every joke does 4 less (puns barely scratch it)
   boss:   { hp: 420, spd: 4,  dps: 25 },
 };
 
@@ -119,7 +126,10 @@ const cellY = r => GY + r * CH + CH / 2;
 // ---------- state ----------
 let state = 'menu', level = 1, score = 0, hearts = T.hearts, laughs = 0, t = 0;
 let sel = 'pun', units = [], hecks = [], bullets = [];
-let toSpawn = 0, spawnT = 0, bossDue = false, bossOut = false;
+let plan = [], waveNo = 0, waves = 0, belt = false, cards = [], cardT = 0, bossOut = false;
+const NEWS = { drunk: 2, big: 3, jumper: 4, phone: 6 };        // the level each heckler type first shows up
+const NEW_SAY = { drunk: 'NEW: THE DRUNK. FAST AND WOBBLY', big: 'NEW: THE BIG GUY. TOUGH', jumper: 'NEW: THE JUMPER. HOPS OVER ONE COMEDIAN',
+                  phone: 'NEW: PHONE GUY. ROASTS GET THROUGH, PUNS BARELY' };
 let unlocked = PX.load(UNLOCK, 1);
 
 function startLevel(lv, newRun) {
@@ -127,37 +137,63 @@ function startLevel(lv, newRun) {
   if (newRun) score = 0;
   hearts = T.hearts; laughs = T.startLaughs; t = 0;
   units = []; hecks = []; bullets = [];
-  toSpawn = 6 + 3 * lv; spawnT = T.firstSpawn; bossDue = true; bossOut = false;
+  belt = lv % 5 === 0; cards = belt ? ['door', 'pun', 'pun'] : []; cardT = T.beltEvery; bossOut = false;
+  if (belt) { laughs = 0; sel = null; } else if (typeof sel !== 'string') sel = 'pun';
+  buildPlan(lv);
   PX.clearFx();
   setState('play');
-  PX.banner('LEVEL ' + lv + ' - GET READY');
+  PX.banner(belt ? 'LEVEL ' + lv + ': OPEN MIC NIGHT - FREE COMEDIANS, NO LAUGHS' : 'LEVEL ' + lv + ' - GET READY');
+}
+// The level as a timeline of waves (after Plants vs Zombies): small waves with breathers, then a flagged HUGE WAVE
+// and the big heckler. Some waves rush one column, so you can't spread thin. New heckler types arrive one level at a time.
+function buildPlan(lv) {
+  plan = []; waveNo = 0;
+  waves = Math.min(6, 3 + Math.floor((lv - 1) / 2));
+  const kinds = Object.keys(NEWS).filter(k => lv >= NEWS[k]);
+  const pickKind = () => { const r = Math.random(); if (!kinds.length || r < 0.45) return 'normal'; return kinds[Math.floor(Math.random() * kinds.length)]; };
+  let at = T.firstSpawn;
+  for (let w = 0; w < waves; w++) {
+    const last = w === waves - 1;
+    let n = 2 + Math.floor(lv * 0.7) + w;
+    if (last) n = Math.round(n * (lv < 4 ? 1.4 : 1.7));
+    const style = last ? 'spread' : pick(['spread', 'spread', 'column', 'pair']);
+    const cols = style === 'column' ? [ri(0, COLS - 1)] : style === 'pair' ? [ri(0, 1), ri(3, 4)] : null;
+    plan.push({ at, banner: last ? 'HUGE WAVE!' : 'WAVE ' + (w + 1) + '/' + waves, wave: w + 1 });
+    if (w === 0) for (const k of kinds) if (NEWS[k] === lv) plan.push({ at: at + 0.1, banner: NEW_SAY[k] });
+    const gap = Math.max(0.5, 1.3 - lv * 0.06) * (last ? 0.7 : 1);
+    for (let i = 0; i < n; i++) {
+      let kind = pickKind();
+      if (w === 0 && i === 0) kind = kinds.find(k => NEWS[k] === lv) || kind;        // show the new type early, alone
+      plan.push({ at: at + 1 + i * gap * rnd(0.8, 1.2), kind, col: cols ? pick(cols) : ri(0, COLS - 1) });
+    }
+    at += 1 + n * gap + (last ? 0 : T.waveGap);
+    if (last) plan.push({ at: at + 1, kind: 'boss', col: ri(1, 3), banner: 'HERE COMES THE BIG HECKLER' });
+  }
+  plan.sort((a, b) => a.at - b.at);
 }
 
-function spawnHeckler(kind) {
+function spawnHeckler(kind, col) {
   const b = HECK[kind];
   const hp = b.hp * Math.pow(T.hpGrowth, level - 1);
-  const col = ri(0, COLS - 1);
-  hecks.push({ kind, col, x: cellX(col), y: GY - 18, hp, max: hp, spd: b.spd, dps: b.dps, flash: 0, ph: rnd(0, 6) });
+  if (col === undefined) col = ri(0, COLS - 1);
+  hecks.push({ kind, col, x: cellX(col), y: GY - 18, hp, max: hp, spd: b.spd, dps: b.dps, armor: b.armor || 0, jumps: b.jumps || 0, flash: 0, ph: rnd(0, 6) });
 }
 
 // ---------- update ----------
 function tick(dt) {
   t += dt;
-  laughs += T.passiveLaughs * dt;
+  if (!belt) laughs += T.passiveLaughs * dt;
+  else {                                                   // Open Mic Night: free cards instead of laughs
+    cardT -= dt;
+    if (cardT <= 0) { cardT = T.beltEvery; if (cards.length < 4) cards.push(pick(['pun', 'pun', 'roast', 'door', 'door', 'roast'])); }
+  }
 
-  // spawning: regular hecklers, then the boss
-  spawnT -= dt;
-  if (toSpawn > 0 && spawnT <= 0) {
-    const r = Math.random();
-    const kind = level >= 3 && r < 0.15 ? 'big' : level >= 2 && r < 0.4 ? 'drunk' : 'normal';
-    spawnHeckler(kind);
-    toSpawn--;
-    const progress = 1 - toSpawn / (6 + 3 * level);
-    spawnT = Math.max(1.1, 4 - level * 0.25 - progress * 1.6);
-  } else if (toSpawn === 0 && bossDue && spawnT <= 0) {
-    bossDue = false; bossOut = true;
-    spawnHeckler('boss');
-    PX.banner('HERE COMES THE BIG HECKLER');
+  // the level's timeline: wave banners and hecklers
+  while (plan.length && plan[0].at <= t) {
+    const e = plan.shift();
+    if (e.wave) waveNo = e.wave;
+    if (e.banner) PX.banner(e.banner);
+    if (e.kind) { spawnHeckler(e.kind, e.col); if (e.kind === 'boss') bossOut = true; }
   }
 
   // comedians
@@ -166,7 +202,7 @@ function tick(dt) {
     u.flash = Math.max(0, u.flash - dt);
     if (u.kind === 'host') {
       u.cd -= dt;
-      if (u.cd <= 0) { u.cd = 7; laughs += 25; pop('+25', u.x, u.y - 10, '#ffd23f'); }
+      if (u.cd <= 0) { u.cd = T.hostEvery; laughs += T.hostPay; pop('+' + T.hostPay, u.x, u.y - 10, '#ffd23f'); }
     } else if (d.every) {
       u.cd -= dt;
       const target = hecks.some(h => h.col === u.col && h.y < u.y);
@@ -186,7 +222,7 @@ function tick(dt) {
       if (h.col !== b.col || h.dead || b.hitList.includes(h)) continue;
       const hh = h.kind === 'boss' ? 14 : h.kind === 'big' ? 8 : 6;
       if (Math.abs(h.y - b.y) < hh) {
-        h.hp -= b.dmg; h.flash = 0.1; h.y -= h.kind === 'boss' ? 0.3 : 1.2;    // knockback
+        h.hp -= Math.max(1, b.dmg - h.armor); h.flash = 0.1; h.y -= h.kind === 'boss' ? 0.3 : 1.2;    // knockback
         b.hitList.push(h); b.pierce--;
         if (h.hp <= 0) killHeckler(h);
         if (b.pierce <= 0) { b.dead = true; break; }
@@ -201,7 +237,9 @@ function tick(dt) {
     h.flash = Math.max(0, h.flash - dt);
     const reach = h.kind === 'boss' ? 14 : 8;
     const block = units.find(u => u.col === h.col && u.y > h.y && u.y - h.y < reach + 4);
-    if (block) {
+    if (block && h.jumps > 0) {                              // the jumper hops over
+      h.jumps--; h.y = block.y + 10; pop('HOP!', h.x, h.y - 10, '#5a6cff'); burst(h.x, block.y, '#5a6cff', 4);
+    } else if (block) {
       block.hp -= h.dps * dt; block.flash = 0.06;
       if (Math.random() < dt * 0.8) pop(pick(['BOO', 'BORING', 'GET OFF']), h.x, h.y - 10, '#ff4d4d');
       if (block.hp <= 0) {
@@ -224,7 +262,7 @@ function tick(dt) {
   units = units.filter(u => !u.dead);
   hecks = hecks.filter(h => !h.dead);
 
-  if (toSpawn === 0 && !bossDue && hecks.length === 0) return levelClear();
+  if (!plan.length && hecks.length === 0) return levelClear();
 }
 
 function killHeckler(h) {
@@ -275,6 +313,19 @@ function draw() {
 
   // toolbar
   const by = barY(), sw = W / 4;
+  if (belt) {                                              // Open Mic Night: the cards you were handed, free
+    for (let i = 0; i < 4; i++) {
+      const k = cards[i], x0 = Math.round(i * sw);
+      ctx.fillStyle = k && sel === i ? '#ffd23f' : '#333';
+      ctx.fillRect(x0 + 2, by, sw - 4, 1); ctx.fillRect(x0 + 2, by + 34, sw - 4, 1);
+      ctx.fillRect(x0 + 2, by, 1, 35); ctx.fillRect(x0 + sw - 3, by, 1, 35);
+      if (!k) continue;
+      const s = S[k];
+      ctx.drawImage(s, Math.round(x0 + sw / 2 - s.width), by + 4, s.width * 2, s.height * 2);
+      text('FREE', x0 + sw / 2, by + 26, 1, '#1fbf5f');
+    }
+    return;
+  }
   SLOTS.forEach((k, i) => {
     const d = UNITS[k], x0 = Math.round(i * sw), afford = laughs >= d.cost;
     ctx.globalAlpha = afford ? 1 : 0.35;
@@ -325,7 +376,7 @@ PX.setup({
     PX.hud('hLvl', level);
     PX.hud('hScore', score);
     PX.hud('hHearts', HEART.repeat(Math.max(0, hearts)));
-    PX.hud('hSub', 'LAUGHS ' + Math.floor(laughs));
+    PX.hud('hSub', (belt ? 'OPEN MIC NIGHT' : 'LAUGHS ' + Math.floor(laughs)) + '  WAVE ' + waveNo + '/' + waves);
   },
   draw,
   substeps: 2,
@@ -336,18 +387,25 @@ PX.setup({
 window.addEventListener('pointerdown', e => {
   if (state !== 'play' || (e.target.closest && e.target.closest('button'))) return;
   const p = PX.toCanvas(e);
-  if (p.y >= barY()) { sel = SLOTS[clamp(Math.floor(p.x / (W / 4)), 0, 3)]; return; }
+  const slot = clamp(Math.floor(p.x / (W / 4)), 0, 3);
+  if (p.y >= barY()) { sel = belt ? (cards[slot] ? slot : null) : SLOTS[slot]; return; }
   const c = Math.floor((p.x - GX) / CW), r = Math.floor((p.y - GY) / CH);
   if (c < 0 || c >= COLS || r < 0 || r >= ROWS) return;
   if (units.some(u => u.col === c && u.row === r)) return;
-  const d = UNITS[sel];
-  if (laughs < d.cost) { pop('NEED ' + d.cost, cellX(c), cellY(r) - 8, '#ff4d4d'); return; }
-  laughs -= d.cost;
-  units.push({ kind: sel, col: c, row: r, x: cellX(c), y: cellY(r), hp: d.hp, cd: sel === 'host' ? 3 : 0, flash: 0 });
+  let kind = sel;
+  if (belt) {
+    if (sel === null || !cards[sel]) { pop('PICK A CARD', cellX(c), cellY(r) - 8, '#aaa'); return; }
+    kind = cards.splice(sel, 1)[0]; sel = cards.length ? Math.min(sel, cards.length - 1) : null;
+  } else {
+    const d = UNITS[kind];
+    if (laughs < d.cost) { pop('NEED ' + d.cost, cellX(c), cellY(r) - 8, '#ff4d4d'); return; }
+    laughs -= d.cost;
+  }
+  units.push({ kind, col: c, row: r, x: cellX(c), y: cellY(r), hp: UNITS[kind].hp, cd: kind === 'host' ? 3 : 0, flash: 0 });
   burst(cellX(c), cellY(r), '#ffd23f', 5);
 });
 window.addEventListener('keydown', e => {
-  if (e.key >= '1' && e.key <= '4') sel = SLOTS[+e.key - 1];
+  if (e.key >= '1' && e.key <= '4') sel = belt ? (cards[+e.key - 1] ? +e.key - 1 : null) : SLOTS[+e.key - 1];
   else if (e.key === 'p' || e.key === 'Escape') { if (state === 'play') setState('pause'); else if (state === 'pause') setState('play'); }
 });
 PX.onHidden(() => { if (state === 'play') setState('pause'); });
@@ -367,6 +425,7 @@ showMenu();
 window.GAME = {
   get state() { return state; }, get level() { return level; }, get laughs() { return laughs; },
   get units() { return units; }, get hecks() { return hecks; }, get hearts() { return hearts; },
+  get belt() { return belt; }, get cards() { return cards; }, get wave() { return waveNo + '/' + waves; }, startLevel,
   place(kind, c, r) { sel = kind; const ev = { clientX: 0, clientY: 0 }; return { kind, c, r, ev }; },
 };
 })();

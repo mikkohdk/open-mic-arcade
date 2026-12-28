@@ -24,7 +24,7 @@
 
 <div class="ov on" id="menu">
   <h1>COMEDY CLUB<br>PINBALL</h1>
-  <p>Hold the left or right side of the screen to flip. Tap to launch. Light M-I-C, knock down the brick wall, buy two drinks, and sneak into the green room.</p>
+  <p>Hold the left or right side of the screen to flip. Tap to launch. Light M-I-C, land the J-O-K-E (the host then saves your next drain), knock down the brick wall, buy two drinks, and sneak into the green room.</p>
   <button class="b" id="btnPlay">PLAY</button>
   <a class="b alt" href="../../index.html">ARCADE</a>
   <div class="hst">HIGH SCORES</div>
@@ -81,10 +81,15 @@ const SAY = {
   save: ['FREEBIE! THE HOST LIKES YOU', 'DO-OVER! NOBODY SAW THAT'],
   drain: ['BOOED OFF', 'SHE SAID WHAT?', 'CRICKETS'],
   mult: ['ENCORE!', 'STANDING OVATION!', 'THEY LOVE YOU!'],
+  joke: ['J', 'O', 'K', 'E'],
+  jokeAll: ['JOKE LANDED! THE HOST IS UP', 'PUNCHLINE! HOST ON STANDBY', 'NAILED IT! HOST TO THE RESCUE'],
+  post: ['HEY!', 'OI!', 'PSST!', 'EXCUSE ME'],
+  host: ['THE HOST SAVED YOU!', 'HOST: LET\'S HEAR IT AGAIN!', 'HOST: KEEP GOING!'],
 };
 
 // ---------- table geometry (bottom part follows the screen height) ----------
 let segs = [], flippers = [], bumpers = [], wallT = [], lanes = [], drinkT = null, green = null;
+let jokeT = [], posts = [], host = null;          // mid-field: J-O-K-E standups, two rubber posts, the HOST saver post
 const LANE_X0 = 160, LANE_X1 = 172;
 function buildTable() {
   const B = PX.H;
@@ -116,6 +121,11 @@ function buildTable() {
   lanes = [48, 72, 96].map((x, i) => ({ x: x + 12, lit: false, ch: 'MIC'[i] }));
   drinkT = { x: LANE_X0 - 1, y: Math.max(175, B - 150), h: 12, flash: 0, count: 0 };
   green = { x: 146, y: 146, r: 5 };
+  // the middle of the table: J-O-K-E standup targets; light all four and the HOST post rises between the flippers
+  const yJ = Math.round(B * 0.47);
+  jokeT = [60, 76, 92, 108].map((x, i) => ({ x, y: yJ, ch: 'JOKE'[i], lit: false, flash: 0 }));
+  posts = [{ x: 46, y: yJ + 40, r: 4, flash: 0 }, { x: 122, y: yJ + 40, r: 4, flash: 0 }];
+  host = { x: 84, y: B - 33, r: 3, up: 0 };
 }
 
 // ---------- state ----------
@@ -134,6 +144,7 @@ function start() {
   score = 0; ballNo = 1; mult = 1; t = 0;
   buildTable(); newBall();
   for (const l of lanes) l.lit = false;
+  for (const j of jokeT) j.lit = false;
   PX.clearFx();
   setState('play');
   PX.banner('TAP TO LAUNCH');
@@ -184,6 +195,8 @@ function tick(dt) {
   for (const s of segs) s.flash = Math.max(0, s.flash - dt);
   for (const bp of bumpers) bp.flash = Math.max(0, bp.flash - dt);
   for (const w of wallT) w.flash = Math.max(0, w.flash - dt);
+  for (const q of jokeT.concat(posts)) q.flash = Math.max(0, q.flash - dt);
+  host.up = Math.max(0, host.up - dt);
   drinkT.flash = Math.max(0, drinkT.flash - dt);
   saveT = Math.max(0, saveT - dt);
   greenCD = Math.max(0, greenCD - dt);
@@ -231,6 +244,33 @@ function tick(dt) {
       bp.flash = 0.15; burst(bp.x + nx * bp.r, bp.y + ny * bp.r, '#ffffff', 4);
       add(100, bp.x, bp.y - 12, Math.random() < 0.6 ? pick(SAY.bumper) : null); kick(1, 15);
     }
+  }
+  // rubber posts and the HOST post: round, with a small kick
+  for (const po of host.up > 0 ? posts.concat([host]) : posts) {
+    const dx = b.x - po.x, dy = b.y - po.y, d = Math.hypot(dx, dy);
+    if (d < po.r + BR && d > 0) {
+      const nx = dx / d, ny = dy / d;
+      b.x = po.x + nx * (po.r + BR); b.y = po.y + ny * (po.r + BR);
+      const vn = b.vx * nx + b.vy * ny;
+      if (vn < 0) { b.vx -= 1.6 * vn * nx; b.vy -= 1.6 * vn * ny; }
+      if (po === host) {
+        b.vx = nx * 60 + rnd(-40, 40); b.vy = -320; host.up = 0;
+        PX.banner(pick(SAY.host)); burst(po.x, po.y, '#3fd0ff', 12); kick(3, 80); add(500, po.x, po.y - 14);
+      } else { b.vx += nx * 70; b.vy += ny * 70; po.flash = 0.15; add(25, po.x, po.y - 10, Math.random() < 0.4 ? pick(SAY.post) : null, '#ff9f1c'); }
+    }
+  }
+  // J-O-K-E standups: thin bars the ball bounces off from either side
+  for (const j of jokeT) {
+    const n = hitSeg(b, j.x - 4, j.y, j.x + 4, j.y, 0.5);
+    if (!n) continue;
+    j.flash = 0.15;
+    if (!j.lit) {
+      j.lit = true; add(300, j.x, j.y - 10, j.ch + '!', '#ff6bd6');
+      if (jokeT.every(q => q.lit)) {
+        add(2000, 84, j.y - 20); host.up = 30; PX.banner(pick(SAY.jokeAll)); kick(3, 80);
+        setTimeout(() => jokeT.forEach(q => { q.lit = false; }), 700);
+      }
+    } else add(20, j.x, j.y - 8);
   }
   // brick wall drop targets (left wall)
   for (const w of wallT) {
@@ -315,6 +355,18 @@ function draw() {
   // green room
   circle(green.x, green.y, green.r, held > 0 && (t * 8 | 0) & 1 ? '#ffffff' : '#1fbf5f');
   text('GREEN', green.x - 2, green.y + 9, 1, '#1f6f3f'); text('ROOM', green.x - 2, green.y + 16, 1, '#1f6f3f');
+  // J-O-K-E standups, rubber posts, HOST post
+  for (const j of jokeT) {
+    const col = j.flash > 0 ? '#ffffff' : j.lit ? '#ff6bd6' : '#6a2a5a';
+    ctx.fillStyle = col; ctx.fillRect(j.x - 4, j.y - 1, 9, 2);
+    text(j.ch, j.x, j.y + 4, 1, j.lit ? '#ff6bd6' : '#4a1f40');
+  }
+  for (const po of posts) { circle(po.x, po.y, po.r, po.flash > 0 ? '#ffffff' : '#ff9f1c'); ctx.fillStyle = '#7a4a0e'; ctx.fillRect(po.x - 1, po.y - 1, 2, 2); }
+  if (host.up > 0) {
+    const blink = host.up < 5 && (t * 6 | 0) & 1;
+    circle(host.x, host.y, host.r, blink ? '#1f5f7f' : '#3fd0ff'); ctx.fillStyle = '#3fd0ff'; ctx.fillRect(host.x - 1, host.y - 1, 2, 2);
+    text('HOST', host.x, host.y + 6, 1, blink ? '#1f5f7f' : '#3fd0ff');
+  }
   // flippers
   for (const f of flippers) {
     const tx = f.px + Math.cos(f.a) * f.len, ty = f.py + Math.sin(f.a) * f.len;
@@ -348,7 +400,8 @@ PX.setup({
     tick(dt);
     PX.hud('hScore', score);
     PX.hud('hBall', Math.min(ballNo, T.balls) + '/' + T.balls);
-    PX.hud('hSub', (mult > 1 ? 'x' + mult + ' ' : '') + 'MIC ' + lanes.map(l => l.lit ? l.ch : '.').join(''));
+    PX.hud('hSub', (mult > 1 ? 'x' + mult + ' ' : '') + 'MIC ' + lanes.map(l => l.lit ? l.ch : '.').join('') +
+      '  JOKE ' + jokeT.map(j => j.lit ? j.ch : '.').join('') + (host && host.up > 0 ? '  HOST ' + Math.ceil(host.up) : ''));
   },
   draw,
   substeps: 12,                    // small physics steps so the ball never passes through a flipper
@@ -389,6 +442,7 @@ showMenu();
 window.GAME = {
   get state() { return state; }, get ball() { return ball; }, get score() { return score; }, get ballNo() { return ballNo; },
   get inLane() { return inLane; }, keys, launch, get flippers() { return flippers; },
+  get joke() { return jokeT; }, get host() { return host; },
 };
 })();
 </script>

@@ -560,7 +560,7 @@ cv.addEventListener('pointerdown', e => {
   const r = cv.getBoundingClientRect();
   const p = [(e.clientX - r.left - G.ox) / G.cell - 0.5, (e.clientY - r.top - G.oy) / G.cell - 0.5];
   const busy = new Set(anims.map(an => an.a.id));
-  let pick = null, bd = 1.2;
+  const near = [];
   for (const a of board.arrows) {
     if (a.gone || busy.has(a.id)) continue;
     const c = a.cells;
@@ -568,8 +568,13 @@ cv.addEventListener('pointerdown', e => {
     for (let i = 1; i < c.length; i++) d = Math.min(d, distToSeg(p, c[i - 1], c[i]));
     const h = c[c.length - 1];
     d = Math.min(d, Math.hypot(p[0] - h[0] - a.dir[0] * 0.3, p[1] - h[1] - a.dir[1] * 0.3));
-    if (d < bd) { bd = d; pick = a; }
+    if (d < 1.2) near.push({ a, d });
   }
+  near.sort((x, y) => x.d - y.d);
+  // a fingertip covers several cells on a big board: if the tap is about as close to two arrows, take the free one.
+  // A clearly aimed tap on a blocked arrow still bumps.
+  let pick = near.length ? near[0].a : null;
+  if (near.length > 1 && near[1].d - near[0].d < 0.3 && !E.isFree(board, near[0].a) && E.isFree(board, near[1].a)) pick = near[1].a;
   if (pick) tapArrow(pick);
 });
 
