@@ -53,7 +53,7 @@ const HS = 'oma.sushi.hs', SAVE = 'oma.sushi.save';
 
 // ---------- tuning ----------
 const T = {
-  fishTime: 3,       // s per fish per fisher at rod level 0, x0.8 per level
+  fishTime: 2,       // s per fish per fisher at rod level 0, x0.8 per level (3 made the first minutes crawl)
   belt: 0.8,         // fish per s the belt moves at level 0, x1.3 per level
   beltTrip: 2.5,     // s a fish rides the belt
   chefTime: 3.5,     // s per fish per chef at knife level 0, x0.8 per level
@@ -65,12 +65,12 @@ const T = {
   offlineCap: 2 * 3600, offlineRate: 0.5,
 };
 const RECIPES = [
-  { name: 'NIGIRI',         price: 1,   yield: 2, cost: 0 },
-  { name: 'MAKI ROLL',      price: 2,   yield: 3, cost: 60 },
-  { name: 'SASHIMI',        price: 6,   yield: 2, cost: 600 },
-  { name: 'DRAGON ROLL',    price: 15,  yield: 3, cost: 5000 },
-  { name: 'RAINBOW ROLL',   price: 40,  yield: 3, cost: 40000 },
-  { name: 'GOLDEN OMAKASE', price: 120, yield: 2, cost: 300000 },
+  { name: 'NIGIRI',         price: 2,   yield: 2, cost: 0 },
+  { name: 'MAKI ROLL',      price: 4,   yield: 3, cost: 60 },
+  { name: 'SASHIMI',        price: 12,  yield: 2, cost: 600 },
+  { name: 'DRAGON ROLL',    price: 30,  yield: 3, cost: 5000 },
+  { name: 'RAINBOW ROLL',   price: 80,  yield: 3, cost: 40000 },
+  { name: 'GOLDEN OMAKASE', price: 240, yield: 2, cost: 300000 },
 ];
 const HAPPY = ['😋', '😍', '👍', '🤤'], ANGRY = ['😡', '💢', '👎'];
 // level 3: branches round the world. HOME is the pier.
@@ -86,10 +86,34 @@ const CITIES = [
   { n: 'SYDNEY', lon: 151.2, lat: -33.9, cost: 1e8 },
 ];
 const CITY_MAX = 5;
+// ---------- goals: always one thing to do next, with an arrow on the floor to it and a bonus when done ----------
+// pad = the key prefix of the pad to walk to
+const QUESTS = [
+  { txt: '🎣 HIRE A FISHER',  pad: 'hire-fish', done: () => count('fish', 1) >= 2 },
+  { txt: '🔪 HIRE A CHEF',    pad: 'hire-chef', done: () => count('chef', 1) >= 2 },
+  { txt: '🎣 HIRE A FISHER',  pad: 'hire-fish', done: () => count('fish', 1) >= 3 },
+  { txt: '💰 HIRE A CASHIER', pad: 'hire-till', done: () => count('till', 1) >= 2 },
+  { txt: '⏩ FASTER BELT',    pad: 'belt',      done: () => S.beltL >= 1 },
+  { txt: '🍣 NEW DISH',       pad: 'recipe',    done: () => S.recipe >= 1 },
+  { txt: '🔪 HIRE A CHEF',    pad: 'hire-chef', done: () => count('chef', 1) >= 3 },
+  { txt: '📣 MORE CUSTOMERS', pad: 'fame',      done: () => S.fameL >= 1 },
+  { txt: '👥 FULL CREW',      pad: 'hire-',     done: () => S.lvl >= 2 },
+  { txt: '🤖 FIRST ROBOT',    pad: 'bot-',      done: () => KINDS.some(k => S[k].includes(2)) },
+  { txt: '🍣 NEW DISH',       pad: 'recipe',    done: () => S.recipe >= 2 },
+  { txt: '🤖 ALL ROBOTS',     pad: 'bot-',      done: () => S.lvl >= 3 },
+  { txt: '🌍 GO GLOBAL',      pad: 'globe',     done: () => S.city[1] >= 1 || S.view === 'map' },
+];
+// after the list: open the cheapest city that is not maxed
+function quest() {
+  if (S.quest < QUESTS.length) return QUESTS[S.quest];
+  const i = CITIES.findIndex((c, j) => j && S.city[j] < CITY_MAX);
+  if (i < 0) return null;
+  return { txt: '🏪 ' + CITIES[i].n, pad: 'city' + i, map: true, done: () => S.city[i] >= (S._qc ?? (S._qc = S.city[i] + 1)) };
+}
 
 // ---------- save ----------
 const KINDS = ['fish', 'chef', 'till'];
-const FRESH = () => ({ money: 0, total: 0, lvl: 1, view: 'pier',
+const FRESH = () => ({ money: 12, total: 0, lvl: 1, view: 'pier', quest: 0,   // 12: the first hire is on the house
                        fish: [1, 0, 0, 0], chef: [1, 0, 0, 0], till: [1, 0, 0],   // per spot: 0 empty, 1 person, 2 robot
                        rodL: 0, beltL: 0, knifeL: 0, recipe: 0, fameL: 0, city: CITIES.map(() => 0),
                        crate: 0, bin: 0, tray: 0, savedAt: Date.now() });
@@ -106,6 +130,21 @@ function migrate(o) {
   return s;
 }
 let S = migrate(PX.load(SAVE, null));
+function checkQuest() {
+  const q = quest();
+  if (!q || !q.done()) return;
+  const bonus = Math.max(10, Math.round(chainRate() * 15));
+  S.money += bonus; S.total += bonus; S.quest++; delete S._qc;
+  setTimeout(() => PX.banner('✅ +' + money(bonus)), 900);
+  coinBurst(W / 2, PX.H * 0.4, 10);
+}
+// where the goal is: a pad on this view, or the door to the other view
+function questPad() {
+  const q = quest(); if (!q) return null;
+  const ps = pads(), hit = ps.find(p => p.key.startsWith(q.pad));
+  if (hit) return hit;
+  return ps.find(p => p.key === (S.view === 'map' ? 'home' : 'globe')) || null;
+}
 function persist() {
   S.savedAt = Date.now();
   PX.save(SAVE, S);
@@ -113,9 +152,9 @@ function persist() {
 }
 
 // ---------- prices and rates ----------
-const HIRE = { fish: 10, chef: 20, till: 150 }, BOT = { fish: 800, chef: 1200, till: 2500 };
+const HIRE = { fish: 10, chef: 15, till: 40 }, BOT = { fish: 800, chef: 1200, till: 2500 };
 const count = (k, v) => S[k].filter(x => x >= v).length;
-const hireCost = k => HIRE[k] * 4 ** (count(k, 1) - 1);
+const hireCost = k => HIRE[k] * 3 ** (count(k, 1) - 1);
 const botCost = k => BOT[k] * 1.8 ** count(k, 2);
 const UPG = {
   rod:    { max: 20, lv: () => S.rodL,   cost: () => 20 * 1.85 ** S.rodL,  buy: () => S.rodL++ },
@@ -193,7 +232,7 @@ const LAND = [
 // ---------- runtime ----------
 let state = 'menu', t = 0, saveT = 0, rateT = 0, rateAcc = 0, rate = 0;
 let fishP = [], chefP = [], tills = [], belt = [], beltT = 0, custT = 0, queue = [], leaving = [], jumps = [], retire = [];
-let floats = [], sparks = [], cityT = [];
+let floats = [], sparks = [], cityT = [], coins = [], shownMoney = null, canBuy = null, padFlash = {};
 let boss = { x: 0, y: 0, face: 1, padKey: null, pay: 0, used: null, walk: 0 };
 let cam = { x: 0, y: 0 };
 let joy = null;          // { ox, oy, dx, dy } while a finger is down
@@ -361,15 +400,36 @@ function tick(dt) {
     }
   }
   // effects
+  const tg = moneyTarget();
+  for (const o of coins) {
+    o.t += dt;
+    if (o.t < 0) continue;
+    if (o.t < 0.25) { o.x += o.vx * dt; o.y += o.vy * dt; o.vy += 600 * dt; }    // a little hop out of the till
+    else { const k = Math.min(1, dt * 9); o.x += (tg.x - o.x) * k; o.y += (tg.y - o.y) * k; if (Math.hypot(tg.x - o.x, tg.y - o.y) < 10) { o.done = true; bumpMoney(); } }
+  }
+  coins = coins.filter(o => !o.done);
+  const now = new Set();
+  for (const p of pads()) if (p.cost && S.money >= p.cost) { now.add(p.key); if (canBuy && !canBuy.has(p.key)) { padFlash[p.key] = 0.6; if (S.view === 'pier' || S.view === 'map') spark(p.x, p.y - 20, '#ffd23f', 10); } }
+  canBuy = now;
+  for (const k in padFlash) if ((padFlash[k] -= dt) <= 0) delete padFlash[k];
+  checkQuest();
   for (const f of floats) { f.y -= 50 * dt; f.life -= dt; }
   floats = floats.filter(f => f.life > 0);
   for (const s of sparks) { s.x += s.vx * dt; s.y += s.vy * dt; s.vy += 400 * dt; s.life -= dt; }
   sparks = sparks.filter(s => s.life > 0);
   // rate, autosave
   rateT += dt;
-  if (rateT >= 5) { rate = rateAcc / rateT; rateAcc = 0; rateT = 0; }
+  if (rateT >= 3) { const now = rateAcc / rateT; rate = rate ? rate * 0.5 + now * 0.5 : now; rateAcc = 0; rateT = 0; }   // smoothed: it used to jump between samples
   saveT += dt;
   if (saveT >= 5) { saveT = 0; persist(); }
+}
+// coins fly in screen space from (x, y) to the money counter at the top left
+function coinBurst(x, y, n) {
+  for (let i = 0; i < n && coins.length < 40; i++) coins.push({ x: x + rnd(-14, 14), y: y + rnd(-10, 10), t: -i * 0.05, vx: rnd(-120, 120), vy: rnd(-200, -60) });
+}
+function moneyTarget() {
+  const el = $('hMoney'), rc = el.getBoundingClientRect(), cv = $('c').getBoundingClientRect();
+  return { x: (rc.left + rc.width / 2 - cv.left) / cv.width * W, y: (rc.top + rc.height / 2 - cv.top) / cv.height * PX.H };
 }
 function sell(c) {
   const n = Math.min(c.want, S.tray), r = recipe();
@@ -378,12 +438,18 @@ function sell(c) {
   S.tray -= n; S.money += got; S.total += got; rateAcc += got;
   if (S.view === 'pier') {
     say('+' + money(got), c.x, c.y - 110, '#ffd23f');
+    coinBurst(c.x - cam.x, COUNTER - 30 - cam.y, Math.min(6, 2 + n));
     if (Math.random() < 0.35) say(pick(HAPPY), c.x + 40, c.y - 145);
   }
   c.happy = true; leaving.push(c);
   queue.splice(queue.indexOf(c), 1);
 }
 // the boss moves only while you hold a drag (or arrow keys); on a pad he pays, then it is bought
+let bumpT = 0;
+function bumpMoney() {
+  const el = $('hMoney'); el.style.transition = 'transform .08s'; el.style.display = 'inline-block'; el.style.transform = 'scale(1.25)';
+  clearTimeout(bumpT); bumpT = setTimeout(() => { el.style.transform = 'scale(1)'; }, 90);
+}
 function walkBoss(dt) {
   let vx = 0, vy = 0;
   if (joy) {
@@ -499,6 +565,7 @@ function drawPad(p) {
   rrect(can ? '#3a2e0c' : '#1c1c26', x, y, PW, PH, 10);
   if (on && boss.pay > 0) rrect('rgba(255,210,63,0.55)', x, y, PW * Math.min(1, boss.pay), PH, 10);
   if (can && !on) rrect('rgba(255,210,63,' + (0.1 + 0.1 * Math.sin(t * 5)).toFixed(3) + ')', x, y, PW, PH, 10);
+  if (padFlash[p.key]) { const f = padFlash[p.key] / 0.6; ctx.globalAlpha = f; rrect('#fff4b0', x - 8 - 10 * (1 - f), y - 8 - 10 * (1 - f), PW + 16 + 20 * (1 - f), PH + 16 + 20 * (1 - f), 16); ctx.globalAlpha = 1; rrect(can ? '#3a2e0c' : '#1c1c26', x, y, PW, PH, 10); }
   const col = can ? '#fff' : '#8a8a99';
   if (!p.cost) { emo(p.icon, p.x, p.y + 2, 40); return; }
   if (p.dish) sushiShape(x + 26, p.y + 2, 3.2, S.recipe + 1);
@@ -668,6 +735,18 @@ function drawMap() {
   drawBoss();
 }
 
+// the goal: a bouncing marker over its pad, and a floor arrow from the boss when it is far away
+function drawGoal() {
+  const g = questPad(); if (!g) return;
+  const bob = Math.sin(t * 6) * 8;
+  emo('⬇️', g.x, g.y - PH / 2 - 40 + bob, 44);
+  const dx = g.x - boss.x, dy = g.y - boss.y, d = Math.hypot(dx, dy);
+  if (d < 150) return;
+  const ux = dx / d, uy = dy / d, ax = boss.x + ux * (90 + bob), ay = boss.y + uy * (90 + bob) - 20;
+  ctx.save(); ctx.translate(ax, ay); ctx.rotate(Math.atan2(uy, ux));
+  ctx.globalAlpha = 0.85; poly('#ffd23f', 26, 0, -10, -20, -2, 0, -10, 20); ctx.globalAlpha = 1;
+  ctx.restore();
+}
 function draw() {
   ctx.save();
   ctx.translate(-Math.round(cam.x), -Math.round(cam.y));
@@ -678,7 +757,13 @@ function draw() {
     if (f.col) textS(f.txt, f.x, f.y, 2.6, f.col); else emo(f.txt, f.x, f.y, 40);
   }
   ctx.globalAlpha = 1;
+  drawGoal();
+  // the price of the pad the boss stands on, drawn again on top so his body never hides it
+  const pu = state === 'play' ? padUnder() : null;
+  if (pu && pu.cost && boss.used !== pu.key) textS(money(pu.cost), pu.x, pu.y + PH / 2 + 22, 2.4, S.money >= pu.cost ? '#ffd23f' : '#ff8080');
+  else if (pu && boss.used === pu.key && pu.cost) emo('✅', pu.x, pu.y + PH / 2 + 22, 30);   // bought: step off and back on to buy again
   ctx.restore();
+  for (const o of coins) if (o.t >= 0) { ell('#b8860b', o.x, o.y + 1.5, 7, 7); ell('#ffd23f', o.x, o.y, 7, 7); ell('#fff3a8', o.x - 2, o.y - 2, 2.5, 2.5); }
   // the drag stick, where the finger went down
   if (joy && joy.id !== -1) {
     ctx.strokeStyle = 'rgba(255,255,255,0.4)'; ctx.lineWidth = 3;
@@ -699,12 +784,14 @@ function start() {
   // money earned while the app was closed
   const away = Math.min(T.offlineCap, (Date.now() - (S.savedAt || Date.now())) / 1000);
   resetRuntime();
+  canBuy = null; coins = [];
   checkLevel();                                            // an old save may already have the whole crew
+  while (S.quest < QUESTS.length && QUESTS[S.quest].done()) S.quest++;   // goals an older save already did: no bonus
   setState('play');
   if (away > 60) {
     const got = chainRate() * away * T.offlineRate;
     if (got >= 1) { S.money += got; S.total += got; setTimeout(() => PX.banner('AWAY: +' + money(got)), 300); }
-  } else if (S.total === 0) PX.banner('DRAG TO WALK');
+  } else if (S.total === 0) PX.banner('DRAG TO WALK ⬇️');
   persist();
 }
 function showMenu() {
@@ -717,9 +804,12 @@ PX.setup({
   tick: dt => {
     if (state !== 'play') return;
     tick(dt);
-    PX.hud('hMoney', money(S.money));
     PX.hud('hRate', money(rate) + '/s');
-    PX.hud('hSub', 'LEVEL ' + S.lvl);
+    const q = quest();
+    if (shownMoney === null || shownMoney > S.money) shownMoney = S.money;       // the counter counts up, it never lies downwards
+    shownMoney += (S.money - shownMoney) * Math.min(1, dt * 8);
+    PX.hud('hMoney', money(S.money - shownMoney < 1 ? S.money : shownMoney));
+    PX.hud('hSub', q ? q.txt : 'LEVEL ' + S.lvl);
   },
   draw,
   substeps: 2,
@@ -761,7 +851,7 @@ resetRuntime();
 showMenu();
 window.GAME = {
   get state() { return state; }, get S() { return S; }, get rate() { return rate; }, chainRate, start,
-  get boss() { return boss; }, pads, padUnder, goView, get queue() { return queue; },
+  get boss() { return boss; }, pads, padUnder, goView, get queue() { return queue; }, quest, questPad, get coins() { return coins; },
   stick: (dx, dy) => { joy = dx === null ? null : { id: -1, ox: 0, oy: 0, dx, dy }; },
 };
 })();

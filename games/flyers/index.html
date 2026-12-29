@@ -24,7 +24,7 @@
 
 <div class="ov on" id="menu">
   <h1>FLYER<br>WARS</h1>
-  <p>Two comedians, one club, one gig. Cover more of the room in your colour (blue) than your rival before showtime. One clock: every few seconds you get to place ONE gadget on your half, so choose well. New gadgets unlock as the round goes on: Confetti Cannon, Wall of Protection, Pun Blaster, Spotlight Laser, Flyer Drone.</p>
+  <p>Paint the room blue before showtime. Tap a card, then tap your half. Paint bombs go anywhere. Freeze stops the red side.</p>
   <button class="b" id="btnPlay">START THE WAR</button>
   <a class="b alt" href="../../index.html">ARCADE</a>
   <div class="hst">HIGH SCORES</div>
@@ -66,7 +66,8 @@ const HS = 'oma.flyers.hs';
 const T = {
   roundTime: 60,      // seconds per club
   clock: 4,           // seconds between gadgets: ONE clock for every gadget
-  maxGadgets: 10,     // per side
+  maxGadgets: 15,     // per side (10 was full at 40 s, then you just waited)
+  freeze: 4,          // seconds a FREEZE card stops the rival's gadgets
   aiSlow: 1.5,        // rival clock = clock x this at club 1, minus 0.12 per club (min 0.9)
 };
 // unlock = seconds into the round
@@ -77,8 +78,20 @@ const KINDS = [
   { id: 'laser',  label: 'LASER',  unlock: 24, hp: 4, rate: 2.4 },
   { id: 'drone',  label: 'DRONE',  unlock: 34, hp: 3, life: 14 },
 ];
+// the hand: 3 cards, play one and a new one is drawn. Bomb and freeze are one-shot effects, not gadgets.
+const CARDS = [
+  { id: 'cannon', label: 'CANNON', w: 4 }, { id: 'wall', label: 'WALL', w: 2 }, { id: 'blast', label: 'BLASTER', w: 3 },
+  { id: 'laser', label: 'LASER', w: 2 }, { id: 'drone', label: 'DRONE', w: 2 },
+  { id: 'bomb', label: 'BOMB', w: 2, any: true }, { id: 'freeze', label: 'FREEZE', w: 1, any: true },
+];
+const KIDX = Object.fromEntries(KINDS.map((k, i) => [k.id, i]));
+function drawCard(avoid) {
+  const bag = [];
+  for (const c of CARDS) for (let n = 0; n < c.w; n++) if (c.id !== avoid) bag.push(c);
+  return pick(bag);
+}
 const PLACE_SAY = { cannon: ['BOOM TIME', 'CONFETTI!'], wall: ['NOBODY PASSES', 'BOUNCER ON'], blast: ['PUN GUN', 'PEW PEW'],
-                    laser: ['SPOTLIGHT!', 'ZAP'], drone: ['BZZZ', 'UP UP AWAY'] };
+                    laser: ['SPOTLIGHT!', 'ZAP'], drone: ['BZZZ', 'UP UP AWAY'], bomb: ['SPLAT!', 'PAINT BOMB'], freeze: ['CHILL!', 'FROZEN'] };
 const KILL_SAY = ['HECKLED TO DEATH', 'CANCELLED', 'BOOED OFF', 'BIT DIED'];
 const LOSS_SAY = ['THAT WAS MY BEST BIT', 'OUCH', 'RUDE'];
 const LEAD_SAY = ['THE ROOM IS YOURS', 'KILLING IT', 'THEY LOVE THE BLUE'];
@@ -106,6 +119,7 @@ let state = 'menu', level = 1, score = 0, timeLeft = 0, t = 0;
 let ROWS = 60, grid, counts = [0, 0], floorCv, floorCtx;
 let gadgets = [], shots = [], beams = [];
 let clock = 0, aiClock = 0, selected = 0, unlocked = 1, leader = -1, saidTen = false;
+let hand = [], frozen = 0, rings = [], leadFlash = 0, finT = -1, lastBeat = 99;
 
 const fTop = () => TOP, fBot = () => TOP + ROWS * CELL, mid = () => TOP + ROWS * CELL / 2;
 const barY = () => fBot() + 3;
@@ -148,15 +162,22 @@ function paintAt(x, y, rad, who) {   // rad in canvas units
       if ((c + 0.5 - cx) ** 2 + (r + 0.5 - cy) ** 2 <= R * R) paintCell(c, r, who);
 }
 const pct = i => Math.round(100 * counts[i] / (COLS * ROWS));
+// a splat: one big blob plus a few drips, and an expanding ring so you see it land
+function splat(x, y, rad, who, ring) {
+  paintAt(x, y, rad, who);
+  for (let i = 0; i < 4; i++) { const a = rnd(0, 6.3), d = rad * rnd(0.6, 1.1); paintAt(x + Math.cos(a) * d, y + Math.sin(a) * d, rad * rnd(0.3, 0.5), who); }
+  if (ring && rings.length < 30) rings.push({ x, y, r: rad * 0.5, max: rad * 1.8, t: 0.35, col: SIDE[who].hi });
+}
 
 function startRound() {
   setupFloor();
   gadgets = []; shots = []; beams = [];
   clock = 0; aiClock = 2; selected = 0; unlocked = 1;
   timeLeft = T.roundTime; t = 0; leader = -1; saidTen = false;
+  hand = [CARDS[0], drawCard('cannon'), drawCard()]; frozen = 0; rings = []; leadFlash = 0; finT = -1; lastBeat = 99;
   PX.clearFx();
   setState('play');
-  PX.banner('CLUB ' + level + ' VS ' + rivalName() + '. PLACE A CANNON!');
+  PX.banner('CLUB ' + level + ' VS ' + rivalName() + '!');
 }
 
 // ---------- gadgets ----------
@@ -166,7 +187,7 @@ function place(side, i, x, y) {
   if (gadgets.filter(g => g.side === side).length >= T.maxGadgets) { if (side === 0) say('TOO MANY TOYS', x, y - 10 * U, '#aaa'); return false; }
   x = k.id === 'wall' ? clamp(x, WALL + 1, W - WALL - 1) : clamp(x, 6 * U, W - 6 * U);
   gadgets.push({ side, kind: k.id, x, y, hp: k.hp, maxHp: k.hp, cd: rnd(0.3, 0.9), life: k.life || 0, tx: x, ty: y, born: t });
-  paintAt(x, y, 12 * U, side);
+  splat(x, y, 12 * U, side, true);
   burst(x, y, SIDE[side].hi, 8);
   if (side === 0) { clock = T.clock; say(pick(PLACE_SAY[k.id]), x, y - 12 * U, '#ffd23f'); kick(1, 20); }
   else aiClock = aiClockLen() * rnd(0.9, 1.2);
@@ -208,7 +229,7 @@ function damage(e, dmg, by) {
   if (e.hp <= 0 && !e.dead) {
     e.dead = true;
     burst(e.x, e.y, SIDE[e.side].mid, 16);
-    paintAt(e.x, e.y, 12 * U, by);
+    splat(e.x, e.y, (e.kind === 'wall' ? 24 : 18) * U, by, true);       // the paint floods in where it stood
     say(e.side === 1 ? pick(KILL_SAY) : pick(LOSS_SAY), e.x, e.y - 12 * U, e.side === 1 ? '#ffd23f' : '#ff6b5f');
     kick(e.side === 0 ? 3 : 2, e.side === 0 ? 60 : 30);
   }
@@ -237,11 +258,19 @@ function aiMove() {
 
 // ---------- update ----------
 function tick(dt) {
+  for (const g of rings) { g.t -= dt; g.r += (g.max - g.r) * Math.min(1, dt * 10); }
+  rings = rings.filter(g => g.t > 0);
+  leadFlash = Math.max(0, leadFlash - dt);
+  // SHOWTIME: everything stops, the two scores count up, then the result
+  if (finT >= 0) { finT += dt; if (finT >= 2.8) { finT = -1; endRound(); } return; }
   t += dt;
   timeLeft -= dt;
-  if (!saidTen && timeLeft <= 10) { saidTen = true; PX.banner('10 SECONDS TO SHOWTIME'); }
-  if (timeLeft <= 0) return endRound();
-  while (unlocked < KINDS.length && t >= KINDS[unlocked].unlock) { PX.banner(UNLOCK_SAY[KINDS[unlocked].id]); unlocked++; }
+  if (!saidTen && timeLeft <= 10) { saidTen = true; PX.banner('LAST 10 SECONDS: DOUBLE FIRE!'); }
+  if (timeLeft <= 10 && Math.ceil(timeLeft) !== lastBeat) { lastBeat = Math.ceil(timeLeft); kick(lastBeat <= 3 ? 3 : 1, lastBeat <= 3 ? 50 : 20); }
+  if (timeLeft <= 0) { timeLeft = 0; finT = 0; shots = []; PX.banner('SHOWTIME!'); kick(4, 120); return; }
+  const fast = timeLeft <= 10 ? 2 : 1;                      // the last 10 seconds: every gadget fires twice as fast
+  frozen = Math.max(0, frozen - dt);
+  while (unlocked < KINDS.length && t >= KINDS[unlocked].unlock) unlocked++;   // the rival still gets its toys over time
   clock = Math.max(0, clock - dt);
   aiClock -= dt;
   if (aiClock <= 0) aiMove();
@@ -251,6 +280,7 @@ function tick(dt) {
     g.hit = Math.max(0, (g.hit || 0) - dt);
     const k = kind(g.kind);
     if (g.kind === 'drone') {
+      if (g.side === 1 && frozen > 0) continue;
       g.life -= dt;
       if (g.life <= 0) { g.dead = true; burst(g.x, g.y, SIDE[g.side].mid, 8); continue; }
       if (Math.hypot(g.tx - g.x, g.ty - g.y) < 3 * U) { g.tx = rnd(6 * U, W - 6 * U); g.ty = rnd(fTop() + 6 * U, fBot() - 6 * U); }
@@ -260,7 +290,8 @@ function tick(dt) {
       continue;
     }
     if (!k.rate) continue;
-    g.cd -= dt;
+    if (g.side === 1 && frozen > 0) continue;
+    g.cd -= dt * fast;
     if (g.cd <= 0) { g.cd = k.rate * rnd(0.85, 1.15); fire(g); }
   }
   for (const s of shots) {
@@ -269,9 +300,9 @@ function tick(dt) {
     // a lobbed confetti ball only hits what is under it when it lands; blaster bolts hit on the way
     const hits = e => e.kind === 'wall' ? Math.abs(e.x - s.x) < WALL + 1 && Math.abs(e.y - s.y) < 4 * U
                                         : Math.abs(e.x - s.x) < 5 * U && Math.abs(e.y - s.y) < 5 * U;
-    const hit = (!s.lob || s.left <= 0 || s.left < 10 * U) ? enemyOf(s.side).find(hits) : null;
+    const hit = !s.bomb && (!s.lob || s.left <= 0 || s.left < 10 * U) ? enemyOf(s.side).find(hits) : null;   // a bomb always lands and splats
     if (hit) { s.dead = true; damage(hit, s.dmg, s.side); if (hit.kind !== 'wall') paintAt(s.x, s.y, s.r * 0.6, s.side); continue; }
-    if (s.left <= 0) { s.dead = true; paintAt(s.x, s.y, s.r, s.side); if (s.lob) burst(s.x, s.y, SIDE[s.side].hi, 6); }
+    if (s.left <= 0) { s.dead = true; if (s.lob) { splat(s.x, s.y, s.r, s.side, true); burst(s.x, s.y, SIDE[s.side].hi, 6); if (s.bomb) { kick(3, 70); for (const e of enemyOf(s.side)) if (Math.hypot(e.x - s.x, e.y - s.y) < s.r) damage(e, 3, s.side); } } else paintAt(s.x, s.y, s.r, s.side); }
     if (s.x < 0 || s.x > W || s.y < fTop() || s.y > fBot()) s.dead = true;
   }
   shots = shots.filter(s => !s.dead);
@@ -280,6 +311,7 @@ function tick(dt) {
   beams = beams.filter(b => b.t > 0);
 
   const lead = counts[0] > counts[1] ? 0 : counts[1] > counts[0] ? 1 : leader;
+  if (lead !== leader && t > 4) leadFlash = 0.8;
   if (lead !== leader && t > 4) PX.banner(lead === 0 ? pick(LEAD_SAY) : rivalName() + ' LEADS. ' + pick(LOST_SAY));
   leader = lead;
 }
@@ -383,11 +415,11 @@ function draw() {
   ctx.drawImage(floorCv, 0, fy, W, fh);
   for (let x = 0; x < W; x += 8) box('rgba(255,255,255,0.18)', x, m - 0.4, 4, 0.8);   // halfway line
   if (state === 'menu') return;
-  // coverage tug-of-war bar under the HUD
-  const total = COLS * ROWS, wb = W * counts[0] / total, wr = W * counts[1] / total;
-  rrect('#1a1a1f', 2, fy - 7, W - 4, 4, 2);
-  if (wb > 1) rrect(SIDE[0].mid, 2, fy - 7, wb, 4, 2);
-  if (wr > 1) rrect(SIDE[1].mid, W - 2 - wr, fy - 7, wr, 4, 2);
+  // frost on the rival's half while FREEZE lasts
+  if (frozen > 0) { box('rgba(190,235,255,' + (0.12 + 0.06 * Math.sin(t * 8)).toFixed(3) + ')', 0, fy, W, m - fy); textS('FROZEN ' + Math.ceil(frozen), W / 2, fy + 14, 1.4, '#dff6ff'); }
+  // paint splat rings
+  for (const g of rings) { ctx.globalAlpha = Math.min(1, g.t / 0.2); ctx.strokeStyle = g.col; ctx.lineWidth = 1.5 * U; ctx.beginPath(); ctx.arc(g.x, g.y, g.r, 0, 6.3); ctx.stroke(); }
+  ctx.globalAlpha = 1;
   // your half glows faintly while you can place
   if (clock <= 0 && selected >= 0) box('rgba(63,182,232,0.08)', 0, m + 5 * U, W, fy + fh - m - 5 * U);
 
@@ -398,6 +430,7 @@ function draw() {
     box('#fff', b.x - 0.5 * U, ya, 1 * U, yb - ya);
     ctx.globalAlpha = 1;
   }
+  drawScoreBar(fy);
   // draw back to front so nearer things overlap
   const list = gadgets.slice().sort((a, b) => a.y - b.y);
   for (const g of list) drawGadget(g.kind, g.side, g.x, g.y, U, g);
@@ -417,16 +450,63 @@ function draw() {
   const ready = clock <= 0;
   rrect('#26262c', 6, by + 3, W - 12, 3, 1.5);
   rrect(ready ? '#ffd23f' : '#3fb6e8', 6, by + 3, (W - 12) * (ready ? 1 : 1 - clock / T.clock), 3, 1.5);
-  for (let i = 0; i < 5; i++) {
-    const k = KINDS[i], x = i * SLOT, cx = x + SLOT / 2, locked = i >= unlocked, sy = by + 9;
-    rrect(i === selected && !locked ? '#ffd23f' : '#2a2a31', x + 4, sy, SLOT - 8, bh - 12, 4);
-    rrect('#0e0e12', x + 5.5, sy + 1.5, SLOT - 11, bh - 15, 3);
-    drawGadget(k.id, 0, cx, sy + bh * 0.36, U * 0.8, null);
-    textS(k.label, cx, sy + bh - 26, 1, locked ? '#555' : ready ? '#eee' : '#888');
-    if (locked) {
-      rrect('rgba(0,0,0,0.72)', x + 5.5, sy + 1.5, SLOT - 11, bh - 15, 3);
-      textS(Math.ceil(k.unlock - t) + 's', cx, sy + bh * 0.28, 1.3, '#aaa');
-    } else if (!ready) rrect('rgba(0,0,0,0.45)', x + 5.5, sy + 1.5, SLOT - 11, bh - 15, 3);
+  const CW = W / 3;
+  for (let i = 0; i < 3; i++) {
+    const c = hand[i]; if (!c) continue;
+    const x = i * CW, cx = x + CW / 2, sy = by + 9, sel = i === selected;
+    const lift = sel ? -3 : 0, glow = ready && sel ? 0.5 + 0.5 * Math.sin(t * 8) : 0;
+    rrect(sel ? '#ffd23f' : '#2a2a31', x + 5, sy + lift, CW - 10, bh - 12, 5);
+    if (glow) { ctx.globalAlpha = glow; rrect('#fff6c0', x + 5, sy + lift, CW - 10, bh - 12, 5); ctx.globalAlpha = 1; }
+    rrect(c.any ? '#1a1030' : '#0e0e12', x + 6.5, sy + 1.5 + lift, CW - 13, bh - 15, 4);
+    if (c.id === 'bomb') drawBomb(cx, sy + bh * 0.36 + lift, U * 0.9);
+    else if (c.id === 'freeze') drawFlake(cx, sy + bh * 0.36 + lift, U * 0.9);
+    else drawGadget(c.id, 0, cx, sy + bh * 0.36 + lift, U * 0.8, null);
+    textS(c.label, cx, sy + bh - 26 + lift, 1, ready ? '#eee' : '#888');
+    if (!ready) rrect('rgba(0,0,0,0.45)', x + 6.5, sy + 1.5 + lift, CW - 13, bh - 15, 4);
+  }
+  drawFinale();
+}
+function drawBomb(x, y, u) {
+  ell(SHADOW, x + u, y + 4 * u, 4.5 * u, 1.8 * u);
+  ell('#1d6d94', x, y + 0.5 * u, 4.2 * u, 4.2 * u); ell('#3fb6e8', x - 0.4 * u, y, 3.8 * u, 3.8 * u); ell('#a6ecff', x - 1.5 * u, y - 1.5 * u, 1.2 * u, 1.2 * u);
+  box('#888', x - 0.6 * u, y - 5.6 * u, 1.2 * u, 2 * u);
+  ell((t * 10 | 0) & 1 ? '#ffd23f' : '#ff6b3f', x + 0.4 * u, y - 6.2 * u, 1 * u, 1 * u);
+}
+function drawFlake(x, y, u) {
+  ctx.strokeStyle = '#dff6ff'; ctx.lineWidth = 1 * u; ctx.beginPath();
+  for (let i = 0; i < 3; i++) { const a = i * Math.PI / 3; ctx.moveTo(x - Math.cos(a) * 5 * u, y - Math.sin(a) * 5 * u); ctx.lineTo(x + Math.cos(a) * 5 * u, y + Math.sin(a) * 5 * u); }
+  ctx.stroke(); ell('#a6ecff', x, y, 1.3 * u, 1.3 * u);
+}
+// the score bar: thick, at the top, a mark at 50 %, flashes when the lead changes
+function drawScoreBar(fy) {
+  const total = COLS * ROWS, h = 9, y = fy - h - 2, w = W - 4;
+  const wb = w * counts[0] / total, wr = w * counts[1] / total;
+  rrect('#1a1a1f', 2, y, w, h, 3);
+  if (wb > 1) rrect(SIDE[0].mid, 2, y, wb, h, 3);
+  if (wr > 1) rrect(SIDE[1].mid, 2 + w - wr, y, wr, h, 3);
+  box('#fff', W / 2 - 0.5, y - 1, 1, h + 2);
+  if (leadFlash > 0) { ctx.globalAlpha = leadFlash; rrect('#fff', 2, y, w, h, 3); ctx.globalAlpha = 1; }
+  textS(pct(0) + '%', 14, y + h / 2 - 3, 1, '#fff');
+  textS(pct(1) + '%', W - 14, y + h / 2 - 3, 1, '#fff');
+}
+// the last 10 seconds: a big countdown; then SHOWTIME with the scores counting up
+function drawFinale() {
+  const m = mid();
+  if (finT < 0 && state === 'play' && timeLeft <= 10 && timeLeft > 0) {
+    const n = Math.ceil(timeLeft), f = timeLeft - Math.floor(timeLeft);
+    ctx.globalAlpha = 0.25 + 0.6 * f;
+    textS(String(n), W / 2, m - 14, 2 + 4 * f, n <= 3 ? '#ff6b5f' : '#ffd23f');
+    ctx.globalAlpha = 1;
+    const edge = 0.25 * f; box('rgba(255,210,63,' + edge.toFixed(3) + ')', 0, fTop(), 3, ROWS * CELL); box('rgba(255,210,63,' + edge.toFixed(3) + ')', W - 3, fTop(), 3, ROWS * CELL);
+  }
+  if (finT >= 0) {
+    box('rgba(0,0,0,0.55)', 0, fTop(), W, ROWS * CELL);
+    textS('SHOWTIME!', W / 2, m - 50, 3, '#ffd23f');
+    const k = Math.min(1, Math.max(0, (finT - 0.6) / 1.5)), e = 1 - (1 - k) ** 3;
+    const a = Math.round(pct(0) * e), b = Math.round(pct(1) * e);
+    textS('YOU ' + a + '%', W / 2, m - 10, 2.4, SIDE[0].hi);
+    textS(rivalName() + ' ' + b + '%', W / 2, m + 20, 2.4, SIDE[1].hi);
+    if (finT > 2.2) textS(counts[0] > counts[1] ? 'YOU WIN THE ROOM!' : 'RED WINS THE ROOM', W / 2, m + 56, 1.8, '#fff');
   }
 }
 
@@ -464,7 +544,7 @@ PX.setup({
     PX.hud('hLv', level);
     PX.hud('hTime', Math.max(0, Math.ceil(timeLeft)));
     PX.hud('hScore', score + counts[0]);
-    PX.hud('hSub', 'YOU ' + pct(0) + '% - ' + rivalName() + ' ' + pct(1) + '%' + (clock > 0 ? ' - NEXT IN ' + Math.ceil(clock) : ' - READY'));
+    PX.hud('hSub', 'VS ' + rivalName() + (clock > 0 ? '' : ' - READY!'));
   },
   draw,
   substeps: 2,
@@ -473,24 +553,35 @@ PX.setup({
 
 // ---------- input: tap a gadget, then tap your half ----------
 function selectSlot(i) {
-  if (state !== 'play' || i < 0 || i > 4) return;
-  if (i >= unlocked) { say('UNLOCKS IN ' + Math.ceil(KINDS[i].unlock - t) + 's', i * SLOT + SLOT / 2, barY() - 8 * U, '#aaa'); return; }
+  if (state !== 'play' || finT >= 0 || i < 0 || i > 2) return;
   selected = i;      // you can pick while the clock runs, then place when it is ready
 }
 function tryPlace(x, y) {
-  if (selected < 0) { say('PICK A GADGET', W / 2, barY() - 10 * U, '#aaa'); return; }
-  if (clock > 0) { say('WAIT ' + Math.ceil(clock) + 's', x, y - 8 * U, '#aaa'); return; }
-  if (!onMySide(0, y)) { say('YOUR HALF ONLY', x, y - 8 * U, '#ff6b5f'); return; }
-  place(0, selected, x, y);
+  if (finT >= 0) return;
+  const c = hand[selected];
+  if (!c) { say('PICK A CARD', W / 2, barY() - 10 * U, '#aaa'); return; }
+  if (clock > 0) { say('WAIT ' + Math.ceil(clock) + 's', x, y - 8 * U, '#aaa'); kick(1, 10); return; }
+  if (!c.any && !onMySide(0, y)) { say('YOUR HALF ONLY', x, y - 8 * U, '#ff6b5f'); return; }
+  let ok = true;
+  if (c.id === 'bomb') {                             // thrown from your edge, lands anywhere with a big splat
+    shots.push({ side: 0, x: W / 2, y: fBot(), vx: 0, vy: 0, left: 0, tot: 1, r: 22 * U, dmg: 0, lob: true, bomb: true });
+    const s = shots[shots.length - 1], dx = x - s.x, dy = y - s.y, d = Math.hypot(dx, dy) || 1, sp = 140 * U;
+    Object.assign(s, { vx: dx / d * sp, vy: dy / d * sp, left: d, tot: d });
+    clock = T.clock; say(pick(PLACE_SAY.bomb), x, y - 12 * U, '#ffd23f'); kick(1, 20);
+  } else if (c.id === 'freeze') {
+    frozen = T.freeze; clock = T.clock; say(pick(PLACE_SAY.freeze), W / 2, mid() - 30 * U, '#dff6ff'); kick(2, 40);
+    for (const g of gadgets) if (g.side === 1) burst(g.x, g.y, '#dff6ff', 4);
+  } else ok = place(0, KIDX[c.id], x, y);
+  if (ok) hand[selected] = drawCard(c.id);
 }
 window.addEventListener('pointerdown', e => {
   if (state !== 'play' || (e.target.closest && e.target.closest('button'))) return;
   const p = PX.toCanvas(e);
-  if (p.y >= barY()) selectSlot(Math.floor(p.x / SLOT));
+  if (p.y >= barY()) selectSlot(Math.floor(p.x / (W / 3)));
   else tryPlace(p.x, p.y);
 });
 window.addEventListener('keydown', e => {
-  if (e.key >= '1' && e.key <= '5') selectSlot(+e.key - 1);
+  if (e.key >= '1' && e.key <= '3') selectSlot(+e.key - 1);
   else if (e.key === 'p' || e.key === 'Escape') { if (state === 'play') setState('pause'); else if (state === 'pause') setState('play'); }
 });
 PX.onHidden(() => { if (state === 'play') setState('pause'); });
@@ -508,7 +599,7 @@ window.GAME = {
   get state() { return state; }, get level() { return level; }, get score() { return score; },
   get unlocked() { return unlocked; }, get clock() { return clock; }, get gadgets() { return gadgets; },
   get mid() { return mid(); }, get bot() { return fBot(); }, pct,
-  place: (i, x, y) => { selected = i; tryPlace(x, y); }, start, startRound,
+  place: (i, x, y) => { selected = i; tryPlace(x, y); }, start, startRound, get hand() { return hand.map(c => c.id); }, get frozen() { return frozen; }, get finT() { return finT; },
 };
 })();
 </script>
