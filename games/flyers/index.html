@@ -267,7 +267,7 @@ function tick(dt) {
   timeLeft -= dt;
   if (!saidTen && timeLeft <= 10) { saidTen = true; PX.banner('LAST 10 SECONDS: DOUBLE FIRE!'); }
   if (timeLeft <= 10 && Math.ceil(timeLeft) !== lastBeat) { lastBeat = Math.ceil(timeLeft); kick(lastBeat <= 3 ? 3 : 1, lastBeat <= 3 ? 50 : 20); }
-  if (timeLeft <= 0) { timeLeft = 0; finT = 0; shots = []; PX.banner('SHOWTIME!'); kick(4, 120); return; }
+  if (timeLeft <= 0) { timeLeft = 0; finT = 0; shots = []; kick(4, 120); return; }
   const fast = timeLeft <= 10 ? 2 : 1;                      // the last 10 seconds: every gadget fires twice as fast
   frozen = Math.max(0, frozen - dt);
   while (unlocked < KINDS.length && t >= KINDS[unlocked].unlock) unlocked++;   // the rival still gets its toys over time
