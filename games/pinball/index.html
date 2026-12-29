@@ -24,7 +24,7 @@
 
 <div class="ov on" id="menu">
   <h1>COMEDY CLUB<br>PINBALL</h1>
-  <p>Hold the left or right side of the screen to flip. Tap to launch. Light M-I-C, land the J-O-K-E (the host then saves your next drain), knock down the brick wall, buy two drinks, and sneak into the green room.</p>
+  <p>Hold the left or right side of the screen to flip. Tap to launch. Light M-I-C, land the J-O-K-E (a second ball, and the host saves your next drain), knock down the brick wall, buy two drinks, and sneak into the green room.</p>
   <button class="b" id="btnPlay">PLAY</button>
   <a class="b alt" href="../../index.html">ARCADE</a>
   <div class="hst">HIGH SCORES</div>
@@ -109,7 +109,7 @@ function buildTable() {
   S(20, B - 120, 34, B - 92, 'sling'); S(34, B - 92, 20, B - 92); S(20, B - 92, 20, B - 120);
   S(148, B - 120, 134, B - 92, 'sling'); S(134, B - 92, 148, B - 92); S(148, B - 92, 148, B - 120);
   // M-I-C lane posts at the top
-  for (const x of [48, 72, 96, 120]) S(x, 18, x, 32);
+  for (const x of [48, 72, 96]) S(x, 18, x, 32);   // no post at 120: the launch rolls across the C and I lanes
   // green room funnel ledge (right side)
   S(132, 128, 142, 140); S(156, 124, 152, 140);
 
@@ -131,19 +131,18 @@ function buildTable() {
 
 // ---------- state ----------
 let state = 'menu', score = 0, ballNo = 1, mult = 1, t = 0;
-let ball = null, held = 0, saveT = 0, inLane = true, gate = false, wallReset = 0, greenCD = 0;
+let ball = null, extras = [], held = 0, saveT = 0, inLane = true, gate = false, wallReset = 0, greenCD = 0;
 const keys = { l: false, r: false };
 const touches = new Map();
 
-const lastGood = [100, 100];
 function newBall() {
   ball = { x: (LANE_X0 + LANE_X1) / 2, y: PX.H - 14, vx: 0, vy: 0 };
+  ball.lg = [ball.x, ball.y];
   inLane = true; held = 0; gate = false;
-  lastGood[0] = ball.x; lastGood[1] = ball.y;
 }
 function start() {
   score = 0; ballNo = 1; mult = 1; t = 0;
-  buildTable(); newBall();
+  buildTable(); extras = []; newBall();
   for (const l of lanes) l.lit = false;
   for (const j of jokeT) j.lit = false;
   PX.clearFx();
@@ -203,23 +202,30 @@ function tick(dt) {
   greenCD = Math.max(0, greenCD - dt);
   if (wallReset > 0) { wallReset -= dt; if (wallReset <= 0) for (const w of wallT) w.down = false; }
 
+  for (const e of extras) stepBall(e, false, dt, B);   // multiball: the extra ball never costs a ball
+  extras = extras.filter(e => !e.dead);
   const b = ball;
   if (held > 0) {                                  // sitting in the green room
     held -= dt;
     b.x = green.x; b.y = green.y; b.vx = 0; b.vy = 0;
-    if (held <= 0) { b.vx = -230; b.vy = -60; b.x -= 8; greenCD = 4; kick(2, 40); }
+    if (held <= 0) { b.vx = -230; b.vy = -60; b.x -= 8; greenCD = 15; kick(2, 40); }
     return;
   }
   if (inLane && b.vy === 0) { b.x = (LANE_X0 + LANE_X1) / 2; b.y = B - 14; return; }
+  stepBall(b, true, dt, B);
+}
 
+function stepBall(b, main, dt, B) {
   b.vy += T.gravity * dt;
   const sp = Math.hypot(b.vx, b.vy);
   if (sp > T.maxSpeed) { b.vx *= T.maxSpeed / sp; b.vy *= T.maxSpeed / sp; }
   b.x += b.vx * dt; b.y += b.vy * dt;
-  if (b.x < LANE_X0) inLane = false;
-  if (b.x < LANE_X0 - BR - 1) gate = true;       // the ball is on the table: close the lane gate behind it
-  // a weak launch rolls back down the lane: put it back on the plunger
-  if (b.x > LANE_X0 && b.y > B - 20 && b.vy >= 0 && b.vy < 60) { newBall(); return; }
+  if (main) {
+    if (b.x < LANE_X0) inLane = false;
+    if (b.x < LANE_X0 - BR - 1) gate = true;       // the ball is on the table: close the lane gate behind it
+    // a weak launch rolls back down the lane: put it back on the plunger
+    if (b.x > LANE_X0 && b.y > B - 20 && b.vy >= 0 && b.vy < 60) { newBall(); return; }
+  }
 
   // walls and slingshots
   for (const s of segs) {
@@ -271,6 +277,7 @@ function tick(dt) {
       j.lit = true; add(300, j.x, j.y - 10, j.ch + '!', '#ff6bd6');
       if (jokeT.every(q => q.lit)) {
         add(2000, 84, j.y - 20); host.up = 30; PX.banner(pick(SAY.jokeAll)); kick(3, 80);
+        if (!extras.length) { extras.push({ x: 84, y: 34, vx: rnd(-60, 60), vy: 20, lg: [84, 34] }); pop('2 BALLS!', 84, 50, '#3fd0ff'); }
         setTimeout(() => jokeT.forEach(q => { q.lit = false; }), 700);
       }
     } else add(20, j.x, j.y - 8);
@@ -294,7 +301,7 @@ function tick(dt) {
   }
   // M-I-C rollover lanes
   for (const l of lanes) {
-    if (!l.lit && Math.abs(b.x - l.x) < 6 && b.y > 18 && b.y < 32) {
+    if (!l.lit && Math.abs(b.x - l.x) < 8 && b.y > 12 && b.y < 40) {
       l.lit = true; add(200, l.x, 40, l.ch + '!', '#ffd23f');
       if (lanes.every(q => q.lit)) {
         mult = Math.min(5, mult + 1);
@@ -305,14 +312,16 @@ function tick(dt) {
     }
   }
   // green room saucer: a slow ball drops in
-  if (greenCD <= 0 && Math.hypot(b.x - green.x, b.y - green.y) < green.r && Math.hypot(b.vx, b.vy) < 200) {
+  if (main && greenCD <= 0 && Math.hypot(b.x - green.x, b.y - green.y) < green.r && Math.hypot(b.vx, b.vy) < 200) {
     held = 1.4; add(1500, green.x - 20, green.y - 12);
     PX.banner(pick(SAY.green)); burst(green.x, green.y, '#1fbf5f', 10); kick(2, 60);
   }
   // safety net: a ball that slipped through a wall corner goes back to its last good spot
-  if (outside(b, B)) { b.x = lastGood[0]; b.y = lastGood[1]; b.vx *= -0.5; b.vy *= -0.5; }
-  else { lastGood[0] = b.x; lastGood[1] = b.y; }
+  if (outside(b, B)) { b.x = b.lg[0]; b.y = b.lg[1]; b.vx *= -0.5; b.vy *= -0.5; }
+  else { b.lg[0] = b.x; b.lg[1] = b.y; }
   // drain
+  if (b.y > B + 6 && !main) { b.dead = true; return; }
+  if (b.y > B + 6 && extras.length) { ball = extras.shift(); ball.dead = false; inLane = false; gate = true; PX.banner('ONE DOWN, ONE TO GO'); return; }
   if (b.y > B + 6) {
     if (saveT > 0) { PX.banner(pick(SAY.save)); newBall(); return; }
     ballNo++; kick(4, 150);
@@ -380,7 +389,8 @@ function draw() {
   if (mult > 1) textS('x' + mult, 84, B - 70, 2, '#ffd23f');
   if (state === 'play' && inLane && ball && ball.vy === 0 && (t * 3 | 0) & 1) text('TAP', (LANE_X0 + LANE_X1) / 2 - 12, B - 30, 1, '#777');
   if (saveT > 0) text('SAVE', 84, B - 22, 1, (t * 4 | 0) & 1 ? '#1fbf5f' : '#0f5f2f');
-  if (ball) { ctx.fillStyle = '#ffffff'; ctx.fillRect(Math.round(ball.x - 2), Math.round(ball.y - 2), 4, 4); }
+  ctx.fillStyle = '#ffffff';
+  for (const o of ball ? [ball].concat(extras) : []) ctx.fillRect(Math.round(o.x - 2), Math.round(o.y - 2), 4, 4);
 }
 
 // ---------- screens ----------
@@ -443,7 +453,7 @@ PX.fit();
 buildTable();
 showMenu();
 window.GAME = {
-  get state() { return state; }, get ball() { return ball; }, get score() { return score; }, get ballNo() { return ballNo; },
+  get state() { return state; }, get ball() { return ball; }, get extras() { return extras; }, get lanes() { return lanes; }, get score() { return score; }, get ballNo() { return ballNo; },
   get inLane() { return inLane; }, keys, launch, get flippers() { return flippers; },
   get joke() { return jokeT; }, get host() { return host; },
 };

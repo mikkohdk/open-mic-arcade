@@ -102,7 +102,7 @@ const HEAD = sprite(['.kk.', 'kkkk']);
 
 // ---------- state ----------
 let state = 'menu', level = 1, score = 0, hearts = T.hearts, t = 0;
-let padX = 90, padTarget = 90, keyDir = 0, wideT = 0, slowT = 0, smallT = 0, twinT = 0, laserT = 0, laserCd = 0, hitCount = 0;
+let lastBreak = 0, padX = 90, padTarget = 90, keyDir = 0, wideT = 0, slowT = 0, smallT = 0, twinT = 0, laserT = 0, laserCd = 0, hitCount = 0;
 let balls = [], bricks = [], drops = [], tomatoes = [], beams = [];
 let unlocked = PX.load(UNLOCK, 1);
 
@@ -137,9 +137,7 @@ const LEVELS = [
     '2222222222',
     'SS2?22?2SS',
     '1111111111',
-    '1111X11111',
-    '..........',
-    '3........3'] },
+    '1111X11111'] },
   { name: 'THE BOUNCERS', map: [
     'S.S.S.S.S.',
     '.2H2?2H2..',
@@ -154,18 +152,18 @@ const LEVELS = [
     '111111111.',
     '.111111111'] },
   { name: 'HECKLER ROW', map: [
-    'HHHHHHHHHH',
+    'H.H.HH.H.H',
     'S1111?111S',
     'S2222222?S',
     'S3333X333S',
-    'SSSS..SSSS'] },
+    'SSS....SSS'] },
   { name: 'THE CAGE', map: [
-    'SSSSSSSSSS',
-    'S3?3HH3?3S',
+    'SSS....SSS',
+    'S2?2XX2?2S',
     'S22222222S',
     'S2X2222X2S',
     'S11111111S',
-    'SSSS..SSSS'] },
+    'SS......SS'] },
   { name: 'STAIRCASE', map: [
     '3.........',
     '33........',
@@ -175,13 +173,12 @@ const LEVELS = [
     '1111111111',
     '111X11111H'] },
   { name: 'SOLD OUT', map: [
-    '3333333333',
-    '3H3?33?3H3',
-    '2222XX2222',
     '2222222222',
+    '2H2?22?2H2',
+    '2222XX2222',
     'S1111111.S',
     'S.1111111S',
-    'SSS.SS.SSS'] },
+    'SS..SS..SS'] },
   { name: 'SPOTLIGHT', map: [
     '..S3HH3S..',
     '..S3333S..',
@@ -191,10 +188,9 @@ const LEVELS = [
     '?.S1111S.?',
     '..SSS.SS..'] },
   { name: 'THE CLOSER', map: [
-    'H33H33H33H',
-    '3?333333?3',
+    'H22H22H22H',
+    '2?222222?2',
     'S22X22X22S',
-    '2222222222',
     'S1S1S1S1S1',
     '1111X11111',
     '.S.S..S.S.'] },
@@ -226,7 +222,7 @@ function launch(b) {
 function startLevel(lv, newRun) {
   level = lv;
   if (newRun) { score = 0; hearts = T.hearts; }
-  t = 0; wideT = 0; slowT = 0; smallT = 0; twinT = 0; laserT = 0; hitCount = 0; drops = []; tomatoes = []; beams = [];
+  t = 0; lastBreak = 0; wideT = 0; slowT = 0; smallT = 0; twinT = 0; laserT = 0; hitCount = 0; drops = []; tomatoes = []; beams = [];
   padX = padTarget = 90;
   buildLevel(lv); newBall();
   PX.clearFx();
@@ -235,12 +231,19 @@ function startLevel(lv, newRun) {
 }
 
 // ---------- update ----------
+// anti-loop: after 6 s with nothing broken, steel and the top wall bounce the ball a little off its line
+function nudge(b) {
+  if (!b || t - lastBreak < 6) return;
+  const m = Math.hypot(b.vx, b.vy), a = Math.atan2(b.vy, b.vx) + rnd(-0.35, 0.35);
+  b.vx = Math.cos(a) * m; b.vy = Math.sin(a) * m;
+  if (Math.abs(b.vy) < m * 0.35) b.vy = Math.sign(b.vy || 1) * m * 0.35;    // never nearly flat
+}
 function hitBrick(br, ball) {
   br.flash = 0.08;
-  if (br.type === 'steel') { pop('CLANK', br.x + 8, br.y - 4, '#aaaaaa'); return; }
+  if (br.type === 'steel') { pop('CLANK', br.x + 8, br.y - 4, '#aaaaaa'); nudge(ball); return; }
   br.hp--;
   if (br.hp > 0) return;
-  br.dead = true; hitCount++;
+  br.dead = true; hitCount++; lastBreak = t;
   score += br.type === 'heck' ? 50 : br.type === 'boom' ? 30 : 10 * (typeof br.type === 'number' ? br.type : 1);
   burst(br.x + 8, br.y + 3, BRICK[br.type][1], 8);
   fall(PIECE, br.x + 4, br.y + 3, rnd(-20, 0), -20);
@@ -279,7 +282,7 @@ function tick(dt) {
     b.x += b.vx * dt; b.y += b.vy * dt;
     if (b.x < LEFT + 1.5) { b.x = LEFT + 1.5; b.vx = Math.abs(b.vx); }
     if (b.x > RIGHT - 1.5) { b.x = RIGHT - 1.5; b.vx = -Math.abs(b.vx); }
-    if (b.y < TOP + 1.5) { b.y = TOP + 1.5; b.vy = Math.abs(b.vy); }
+    if (b.y < TOP + 1.5) { b.y = TOP + 1.5; b.vy = Math.abs(b.vy); nudge(b); }
     // mic stand: bounce angle depends on where the joke lands
     const hitX = b.vy > 0 && b.y + 1.5 >= py && b.y - 1.5 <= py + 3 ? pads().find(px => Math.abs(b.x - px) <= half + 1.5) : undefined;
     if (hitX !== undefined) {
@@ -331,14 +334,14 @@ function tick(dt) {
     if (br.type !== 'heck' || balls.every(b => b.stuck)) continue;
     br.throwT -= dt;
     if (br.throwT <= 0) {
-      br.throwT = rnd(3, 5.5) - Math.min(1.5, level * 0.1);
+      br.throwT = rnd(4, 7) - Math.min(1.5, level * 0.1);     // was 3-5.5 s: on heckler maps the mic was shrunk most of the time
       tomatoes.push({ x: br.x + 8, y: br.y + 6, vx: clamp((padX - br.x - 8) / 3, -25, 25) });
     }
   }
   for (const tm of tomatoes) {
     tm.y += 70 * dt; tm.x += tm.vx * dt;
     if (tm.y >= py - 1 && tm.y <= py + 4 && onPad(tm.x, 1)) {
-      tm.dead = true; smallT = 4; wideT = 0;
+      tm.dead = true; smallT = 2.5; wideT = 0;
       pop('SPLAT', tm.x, py - 10, '#ff4d4d'); burst(tm.x, py, '#ff4d4d', 8); kick(3, 60);
     }
     if (tm.y > floorY()) { tm.dead = true; burst(tm.x, floorY(), '#ff4d4d', 3); }

@@ -61,7 +61,7 @@ const T = {
   hearts: 3,
   startSpeed: 70,     // px/s
   maxSpeed: 190,
-  speedUp: 0.012,     // px/s gained per metre
+  speedUp: 0.03,      // px/s gained per metre (0.012 barely changed in 1.6 km)
   laneSnap: 360,      // lane change speed, px/s
   invuln: 1.4,        // seconds of blinking after a hit
   coffee: 4,          // seconds of coffee rush
@@ -156,7 +156,7 @@ function tick(dt) {
 
   for (const o of objs) {
     o.y += move * (o.type === 'biker' ? 1.6 : 1);
-    if (o.type === 'dog') {
+    if (o.type === 'dog' && o.y < y0 - 70) {          // dogs sit down before they reach you: no sliding into your lane at the last moment
       o.x += o.vx * dt;
       if (o.x < 30 || o.x > 150) { o.vx = -o.vx; o.x = clamp(o.x, 30, 150); }
     }

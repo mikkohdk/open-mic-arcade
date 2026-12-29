@@ -74,7 +74,8 @@ const T = {
   hostEvery: 8, hostPay: 25,
   waveGap: 6,           // seconds of breather between waves
   beltEvery: 3.2,       // Open Mic Night: a free comedian card this often
-  hpGrowth: 1.22,       // heckler toughness per level
+  hpBase: 1.3,          // heckler toughness at level 1 (levels 1-3 were too easy)
+  hpGrowth: 1.13,       // and per level after that (1.22 hit a wall at level 7: your damage does not grow)
   firstSpawn: 7,        // seconds to set up before the first heckler
 };
 
@@ -135,7 +136,7 @@ let unlocked = PX.load(UNLOCK, 1);
 function startLevel(lv, newRun) {
   level = lv;
   if (newRun) score = 0;
-  hearts = T.hearts; laughs = T.startLaughs; t = 0;
+  hearts = T.hearts; laughs = T.startLaughs + 10 * (lv - 1); t = 0;   // more setup money on later levels: their waves are much bigger
   units = []; hecks = []; bullets = [];
   belt = lv % 5 === 0; cards = belt ? ['door', 'pun', 'pun'] : []; cardT = T.beltEvery; bossOut = false;
   if (belt) { laughs = 0; sel = null; } else if (typeof sel !== 'string') sel = 'pun';
@@ -174,7 +175,7 @@ function buildPlan(lv) {
 
 function spawnHeckler(kind, col) {
   const b = HECK[kind];
-  const hp = b.hp * Math.pow(T.hpGrowth, level - 1);
+  const hp = b.hp * T.hpBase * Math.pow(T.hpGrowth, level - 1);
   if (col === undefined) col = ri(0, COLS - 1);
   hecks.push({ kind, col, x: cellX(col), y: GY - 18, hp, max: hp, spd: b.spd, dps: b.dps, armor: b.armor || 0, jumps: b.jumps || 0, flash: 0, ph: rnd(0, 6) });
 }
@@ -303,6 +304,11 @@ function draw() {
   for (const h of hecks) {
     const s = (h.flash > 0 ? HS_WHITE : HS_SPR)[h.kind];
     ctx.drawImage(s, Math.round(h.x - s.width / 2), Math.round(h.y - s.height / 2));
+    if (h.kind === 'phone') {                              // filming: a glowing screen and a blinking red REC light
+      const top = Math.round(h.y - s.height / 2);
+      ctx.fillStyle = '#3fd0ff'; ctx.fillRect(Math.round(h.x + 1), top + 2, 2, 2);
+      if ((performance.now() / 400 | 0) & 1) { ctx.fillStyle = '#ff2020'; ctx.fillRect(Math.round(h.x + 3), top - 1, 2, 2); }
+    }
     if (h.hp < h.max) {
       const w = h.kind === 'boss' ? 16 : 8;
       ctx.fillStyle = '#331111'; ctx.fillRect(Math.round(h.x - w / 2), Math.round(h.y - s.height / 2 - 3), w, 1);

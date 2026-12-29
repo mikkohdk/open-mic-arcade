@@ -271,7 +271,7 @@ function keyArrowLevel(seed) {
     inner.push({ cells });
   }
   const pre = inner.concat([{ cells: purple, key: true }]);
-  return generate({ cols: C, rows: R, seed, maxLen: 9, turnP: 0.5, pre, candidates: 8, maxFails: 50, reach: 8, flip: 0.9 });
+  return generate({ cols: C, rows: R, seed, maxLen: 14, turnP: 0.5, pre, candidates: 8, maxFails: 50, reach: 8, flip: 0.9 });
 }
 
 // ---------- showcase: "ONION" ----------
@@ -319,7 +319,7 @@ function doubleActLevel(seed) {
     botIn.push({ cells });
   }
   const pre = botIn.concat([{ cells: bot, key: true }], topIn, [{ cells: top, key: true }]);
-  return generate({ cols: C, rows: R, seed, maxLen: 9, turnP: 0.5, pre, candidates: 8, maxFails: 50, reach: 8, flip: 0.9 });
+  return generate({ cols: C, rows: R, seed, maxLen: 14, turnP: 0.5, pre, candidates: 8, maxFails: 50, reach: 8, flip: 0.9 });
 }
 
 // ---------- showcase: "THE CURTAIN" ----------
@@ -331,7 +331,7 @@ function curtainLevel(seed) {
     let y = 5 + Math.floor(r() * 3);                           // ragged top edge
     while (y <= R - 4) {
       const room = R - 3 - y;
-      let len = Math.min(4 + Math.floor(r() * 5), room);
+      let len = Math.min(7 + Math.floor(r() * 5), room);   // long pieces: fewer arrows on a big board
       if (room - len === 1) len++;
       if (len < 2) break;
       const cells = [];
@@ -341,11 +341,11 @@ function curtainLevel(seed) {
     }
   }
   pre.push({ cells: curtain, key: true });
-  return generate({ cols: C, rows: R, seed, maxLen: 7, turnP: 0.5, pre, candidates: 8, maxFails: 50, reach: 8, flip: 0.9 });
+  return generate({ cols: C, rows: R, seed, maxLen: 14, turnP: 0.5, pre, candidates: 8, maxFails: 50, reach: 8, flip: 0.9 });
 }
 
 // ---------- levels ----------
-// every 5th level is a designed stage; they take turns
+// every 5th level from 10 is a designed stage; they take turns (at 5 the jump from level 4 was too big)
 const SHOWS = [
   { name: 'KEY ARROW', build: keyArrowLevel, tip: 'KEY ARROW: THE PURPLE ONE IS HOLDING THINGS UP',
     win: 'The purple one was holding up the whole show.' },
@@ -356,8 +356,8 @@ const SHOWS = [
   { name: 'THE CURTAIN', build: curtainLevel, tip: 'THE CURTAIN: PULL IT AND THE WHOLE CAST DROPS',
     win: 'Curtain down. Standing ovation from the cleaners.' },
 ];
-const SHOWCASE_LEVEL = 5;
-const showOf = n => (n > 0 && n % 5 === 0) ? SHOWS[(n / 5 - 1) % SHOWS.length] : null;
+const SHOWCASE_LEVEL = 10;
+const showOf = n => (n >= SHOWCASE_LEVEL && n % 5 === 0) ? SHOWS[(n / 5 - 2) % SHOWS.length] : null;
 function levelSpec(n) {
   const cols = Math.min(23, 6 + n), rows = Math.min(31, Math.round(cols * 1.38));
   return { cols, rows, maxLen: Math.min(14, 3 + Math.floor(n * 0.8)), turnP: Math.min(0.55, 0.3 + n * 0.02),

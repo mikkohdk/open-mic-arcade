@@ -143,8 +143,8 @@ button.go:active{transform:translateY(3px);box-shadow:0 1px 0 #1d1d1b}
 <style>
 #cari{gap:14px;align-items:center;text-align:center}
 #cari h2{font-size:44px}
-.frame{width:100%;aspect-ratio:3/4;background:var(--paper);border:3px solid #1d1d1b;border-radius:6px;box-shadow:0 8px 0 rgba(0,0,0,.2);display:grid;place-items:center;overflow:hidden;color:#1d1d1b}
-.frame img{width:100%;height:100%;object-fit:contain;-webkit-touch-callout:default;user-select:auto}
+.frame{position:relative;width:min(100%,40vh);max-height:50vh;aspect-ratio:3/4;background:var(--paper);border:3px solid #1d1d1b;border-radius:6px;box-shadow:0 8px 0 rgba(0,0,0,.2);display:grid;place-items:center;overflow:hidden;color:#1d1d1b}
+.frame img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;-webkit-touch-callout:default;user-select:auto}
 .pen{width:70px;height:70px;animation:wob .9s ease-in-out infinite alternate}
 @keyframes wob{from{transform:rotate(-14deg) translate(-10px,0)}to{transform:rotate(14deg) translate(10px,4px)}}
 #cariMsg{margin:0;font-size:14px;max-width:36ch}
@@ -226,9 +226,11 @@ function drawGuide(){
 
 function pos(e){const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*W/r.width,(e.clientY-r.top)*H/r.height]}
 const pad=$('pad');
-pad.addEventListener('pointerdown',e=>{e.preventDefault();pad.setPointerCapture(e.pointerId);live={color,size:erase?size*2.5:size,erase,pts:[pos(e)]};redraw()});
-pad.addEventListener('pointermove',e=>{if(!live)return;const co=e.getCoalescedEvents?e.getCoalescedEvents():[],ev=co.length?co:[e];ev.forEach(x=>live.pts.push(pos(x)));redraw()});
-const end=()=>{if(!live)return;strokes.push(live);live=null;redraw()};
+// one finger draws; a second finger landing mid-stroke is ignored instead of wiping the first stroke
+let liveId=null;
+pad.addEventListener('pointerdown',e=>{e.preventDefault();if(live)return;liveId=e.pointerId;pad.setPointerCapture(e.pointerId);live={color,size:erase?size*2.5:size,erase,pts:[pos(e)]};redraw()});
+pad.addEventListener('pointermove',e=>{if(!live||e.pointerId!==liveId)return;const co=e.getCoalescedEvents?e.getCoalescedEvents():[],ev=co.length?co:[e];ev.forEach(x=>live.pts.push(pos(x)));redraw()});
+const end=e=>{if(!live||e.pointerId!==liveId)return;strokes.push(live);live=null;liveId=null;redraw()};
 pad.addEventListener('pointerup',end);pad.addEventListener('pointercancel',end);
 
 function setupPart(){
