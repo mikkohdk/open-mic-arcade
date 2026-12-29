@@ -104,6 +104,7 @@ function buildTable() {
   S(LANE_X0, B - 84, LANE_X0, B - 10);     // plunger lane inner wall
   S(LANE_X1, 36, LANE_X1, B - 10);         // plunger lane outer wall
   S(LANE_X0, B - 10, LANE_X1, B - 10);     // plunger floor
+  S(LANE_X0, 22, LANE_X0, 70, 'gate');     // one-way gate at the top of the lane: closes once the ball is on the table
   // slingshots (the hecklers): kick the ball away
   S(20, B - 120, 34, B - 92, 'sling'); S(34, B - 92, 20, B - 92); S(20, B - 92, 20, B - 120);
   S(148, B - 120, 134, B - 92, 'sling'); S(134, B - 92, 148, B - 92); S(148, B - 92, 148, B - 120);
@@ -130,14 +131,14 @@ function buildTable() {
 
 // ---------- state ----------
 let state = 'menu', score = 0, ballNo = 1, mult = 1, t = 0;
-let ball = null, held = 0, saveT = 0, inLane = true, wallReset = 0, greenCD = 0;
+let ball = null, held = 0, saveT = 0, inLane = true, gate = false, wallReset = 0, greenCD = 0;
 const keys = { l: false, r: false };
 const touches = new Map();
 
 const lastGood = [100, 100];
 function newBall() {
   ball = { x: (LANE_X0 + LANE_X1) / 2, y: PX.H - 14, vx: 0, vy: 0 };
-  inLane = true; held = 0;
+  inLane = true; held = 0; gate = false;
   lastGood[0] = ball.x; lastGood[1] = ball.y;
 }
 function start() {
@@ -216,11 +217,13 @@ function tick(dt) {
   if (sp > T.maxSpeed) { b.vx *= T.maxSpeed / sp; b.vy *= T.maxSpeed / sp; }
   b.x += b.vx * dt; b.y += b.vy * dt;
   if (b.x < LANE_X0) inLane = false;
+  if (b.x < LANE_X0 - BR - 1) gate = true;       // the ball is on the table: close the lane gate behind it
   // a weak launch rolls back down the lane: put it back on the plunger
   if (b.x > LANE_X0 && b.y > B - 20 && b.vy >= 0 && b.vy < 60) { newBall(); return; }
 
   // walls and slingshots
   for (const s of segs) {
+    if (s.kind === 'gate' && !gate) continue;
     const n = hitSeg(b, s.x1, s.y1, s.x2, s.y2, s.kind === 'sling' ? 0.4 : 0.45);
     if (n && s.kind === 'sling' && Math.hypot(b.vx, b.vy) > 40) {
       b.vx += n[0] * T.slingKick; b.vy += n[1] * T.slingKick; s.flash = 0.12;
@@ -333,7 +336,7 @@ function circle(x, y, r, col) {
 function draw() {
   if (!segs.length) buildTable();
   const B = PX.H;
-  for (const s of segs) line(s.x1, s.y1, s.x2, s.y2, s.kind === 'sling' ? (s.flash > 0 ? '#ffffff' : '#ff4d4d') : '#3a3a3a');
+  for (const s of segs) if (s.kind !== 'gate' || gate) line(s.x1, s.y1, s.x2, s.y2, s.kind === 'sling' ? (s.flash > 0 ? '#ffffff' : '#ff4d4d') : '#3a3a3a');
   // M-I-C lanes
   for (const l of lanes) text(l.ch, l.x, 22, 1, l.lit ? '#ffd23f' : '#444');
   // bumpers: mic heads
