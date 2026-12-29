@@ -23,8 +23,8 @@
   #hud span{color:#777} #hud b{color:#ffd23f}
   #hHearts{color:#ff4d4d;font-style:normal;letter-spacing:2px}
   #hWeap{color:#3fd0ff;font-size:13px;margin-top:3px;min-height:15px}
-  #pauseBtn{pointer-events:auto;font:inherit;font-size:16px;color:#aaa;background:#111;border:2px solid #333;
-    width:40px;height:36px;padding:0}
+  #pauseBtn{pointer-events:auto;font:inherit;font-size:22px;color:#ddd;background:#1a1a1a;border:2px solid #555;border-radius:8px;
+    width:56px;height:52px;padding:0}
   .ov{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;
     text-align:center;padding:24px;gap:12px;background:rgba(0,0,0,.85)}
   .ov.on{display:flex}
@@ -467,6 +467,7 @@ function burst(x, y, col, n) {
 }
 
 function applyGate(g) {
+  g.passAt = t;                                  // the gate you ran through lights up: cause and effect on the first pass
   if (g.op === '+') N += g.v;
   else if (g.op === '-') { N -= g.v; lastCause = CAUSE.gate; }
   else if (g.op === 'x') N *= g.v;
@@ -931,6 +932,8 @@ function drawGate(g) {
       ctx.fillRect(x0 + 1, y, w, 1); ctx.fillRect(x0 + 1, y + 13, w, 1);
       ctx.fillRect(x0 + 1, y, 1, 14); ctx.fillRect(x1 - 2, y, 1, 14);
     }
+    const pf = gt.passAt !== undefined ? 1 - (t - gt.passAt) / 0.7 : 0;
+    if (pf > 0) { ctx.globalAlpha = pf * 0.8; ctx.fillStyle = good ? '#5fff9a' : '#ff7a7a'; ctx.fillRect(x0 - 3, y - 4, w + 8, 22); ctx.globalAlpha = 1; }
     drawText(gt.op + gt.v, (x0 + x1) / 2, y + 2, 2, col);
     ctx.globalAlpha = 1;
   });
@@ -1240,5 +1243,6 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
 }
 })();
 </script>
+<script src="../../shared/home.js"></script>
 </body>
 </html>

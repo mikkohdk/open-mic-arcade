@@ -99,7 +99,11 @@ function apply(L, q) {
   if (q.type === 'join') {
     if (!me) {
       if (L.ended) { finish(L, q.rid, 'ended'); return true; }
-      L.players.push({ id: q.pid, name: String(q.name || 'PLAYER').slice(0, 12), bal: L.started ? L.start : 0 });
+      // one seat per name: a player who left and comes back (or joins from another phone) gets the old seat back
+      const nm = String(q.name || 'PLAYER').slice(0, 12), same = L.players.find(p => p.name.toUpperCase() === nm.toUpperCase());
+      if (same && same.id === L.host) { finish(L, q.rid, 'taken'); return true; }       // the banker's own name: pick another
+      if (same) { for (const a of L.asks) if (a.pid === same.id) a.pid = q.pid; same.id = q.pid; }
+      else L.players.push({ id: q.pid, name: nm, bal: L.started ? L.start : 0 });
     } else if (q.name) me.name = String(q.name).slice(0, 12);
     finish(L, q.rid, 'ok'); return true;
   }

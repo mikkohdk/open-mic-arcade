@@ -24,7 +24,7 @@
 
 <div class="ov on" id="menu">
   <h1>COMEDY CLUB<br>PINBALL</h1>
-  <p>Hold the left or right side of the screen to flip. Tap to launch. Light M-I-C, land the J-O-K-E (a second ball, and the host saves your next drain), knock down the brick wall, buy two drinks, and sneak into the green room.</p>
+  <p>Tap to launch. Hold left or right to flip.</p>
   <button class="b" id="btnPlay">PLAY</button>
   <a class="b alt" href="../../index.html">ARCADE</a>
   <div class="hst">HIGH SCORES</div>
@@ -131,7 +131,7 @@ function buildTable() {
 
 // ---------- state ----------
 let state = 'menu', score = 0, ballNo = 1, mult = 1, t = 0;
-let ball = null, extras = [], held = 0, saveT = 0, inLane = true, gate = false, wallReset = 0, greenCD = 0;
+let flipped = false, ball = null, extras = [], held = 0, saveT = 0, inLane = true, gate = false, wallReset = 0, greenCD = 0;
 const keys = { l: false, r: false };
 const touches = new Map();
 
@@ -387,7 +387,9 @@ function draw() {
   }
   // multiplier and plunger
   if (mult > 1) textS('x' + mult, 84, B - 70, 2, '#ffd23f');
-  if (state === 'play' && inLane && ball && ball.vy === 0 && (t * 3 | 0) & 1) text('TAP', (LANE_X0 + LANE_X1) / 2 - 12, B - 30, 1, '#777');
+  // first-time cues: a bright TAP over the plunger, and HOLD arrows at both flippers until you first flip
+  if (state === 'play' && inLane && ball && ball.vy === 0 && (t * 3 | 0) & 1) { text('TAP', LANE_X0 - 18, B - 34, 1, '#ffd23f'); text('^', (LANE_X0 + LANE_X1) / 2, B - 26, 1, '#ffd23f'); }
+  if (state === 'play' && !flipped && !inLane && (t * 2 | 0) & 1) { text('< HOLD', 26, B - 18, 1, '#ffd23f'); text('HOLD >', W - 44, B - 18, 1, '#ffd23f'); }
   if (saveT > 0) text('SAVE', 84, B - 22, 1, (t * 4 | 0) & 1 ? '#1fbf5f' : '#0f5f2f');
   ctx.fillStyle = '#ffffff';
   for (const o of ball ? [ball].concat(extras) : []) ctx.fillRect(Math.round(o.x - 2), Math.round(o.y - 2), 4, 4);
@@ -426,6 +428,7 @@ window.addEventListener('pointerdown', e => {
   if (state !== 'play' || (e.target.closest && e.target.closest('button'))) return;
   const side = PX.toCanvas(e).x < W / 2 ? -1 : 1;
   touches.set(e.pointerId, side);
+  if (!inLane) flipped = true;
   if (inLane) launch();
 });
 const lift = e => touches.delete(e.pointerId);
@@ -459,5 +462,6 @@ window.GAME = {
 };
 })();
 </script>
+<script src="../../shared/home.js"></script>
 </body>
 </html>

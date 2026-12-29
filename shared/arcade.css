@@ -10,8 +10,8 @@ canvas{display:block;image-rendering:pixelated;image-rendering:crisp-edges}
 #hud span{color:#777} #hud b{color:#ffd23f}
 .hearts,#hHearts{color:#ff4d4d;font-style:normal;letter-spacing:2px}
 #hSub{color:#3fd0ff;font-size:13px;margin-top:3px;min-height:15px}
-#pauseBtn{pointer-events:auto;font:inherit;font-size:16px;color:#aaa;background:#111;border:2px solid #333;
-  width:40px;height:36px;padding:0}
+#pauseBtn{pointer-events:auto;font:inherit;font-size:22px;color:#ddd;background:#1a1a1a;border:2px solid #555;border-radius:8px;
+  width:56px;height:52px;padding:0}
 .ov{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;
   text-align:center;padding:24px;gap:12px;background:rgba(0,0,0,.85)}
 .ov.on{display:flex}

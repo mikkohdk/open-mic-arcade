@@ -126,7 +126,7 @@ const cellY = r => GY + r * CH + CH / 2;
 
 // ---------- state ----------
 let state = 'menu', level = 1, score = 0, hearts = T.hearts, laughs = 0, t = 0;
-let sel = 'pun', units = [], hecks = [], bullets = [];
+let sel = 'pun', units = [], hecks = [], bullets = [], colFlash = [0, 0, 0, 0, 0];
 let plan = [], waveNo = 0, waves = 0, belt = false, cards = [], cardT = 0, bossOut = false;
 const NEWS = { drunk: 2, big: 3, jumper: 4, phone: 6 };        // the level each heckler type first shows up
 const NEW_SAY = { drunk: 'NEW: THE DRUNK. FAST AND WOBBLY', big: 'NEW: THE BIG GUY. TOUGH', jumper: 'NEW: THE JUMPER. HOPS OVER ONE COMEDIAN',
@@ -137,7 +137,7 @@ function startLevel(lv, newRun) {
   level = lv;
   if (newRun) score = 0;
   hearts = T.hearts; laughs = T.startLaughs + 10 * (lv - 1); t = 0;   // more setup money on later levels: their waves are much bigger
-  units = []; hecks = []; bullets = [];
+  units = []; hecks = []; bullets = []; colFlash = [0, 0, 0, 0, 0];
   belt = lv % 5 === 0; cards = belt ? ['door', 'pun', 'pun'] : []; cardT = T.beltEvery; bossOut = false;
   if (belt) { laughs = 0; sel = null; } else if (typeof sel !== 'string') sel = 'pun';
   buildPlan(lv);
@@ -256,6 +256,7 @@ function tick(dt) {
       h.dead = true;
       hearts--; kick(5, 150);
       pop('HECKLED!', h.x, stageY() - 8, '#ff4d4d');
+      colFlash[h.col] = 1.2;                               // show WHERE they got through
       if (h.kind === 'boss') hearts = 0;
       if (hearts <= 0) return gameOver();
     }
@@ -277,11 +278,24 @@ function killHeckler(h) {
 }
 
 // ---------- draw ----------
+// a toolbar card: the selected one gets a thick gold frame and a soft glow, so you can see what a tap will place
+function cardFrame(x0, by, sw, on) {
+  if (on) { ctx.fillStyle = 'rgba(255,210,63,0.16)'; ctx.fillRect(x0 + 2, by, sw - 4, 35); }
+  const w = on ? 2 : 1;
+  ctx.fillStyle = on ? '#ffd23f' : '#333';
+  ctx.fillRect(x0 + 2, by, sw - 4, w); ctx.fillRect(x0 + 2, by + 35 - w, sw - 4, w);
+  ctx.fillRect(x0 + 2, by, w, 35); ctx.fillRect(x0 + sw - 2 - w, by, w, 35);
+}
 function draw() {
   const H = PX.H;
   // grid: faint corner dots only
   ctx.fillStyle = '#1a1a1a';
   for (let r = 0; r <= ROWS; r++) for (let c = 0; c <= COLS; c++) ctx.fillRect(GX + c * CW, GY + r * CH, 1, 1);
+  // the column a heckler just got through flashes red
+  for (let c = 0; c < COLS; c++) if (colFlash[c] > 0) {
+    colFlash[c] -= 1 / 60;
+    if (((colFlash[c] * 6) | 0) % 2 === 0) { ctx.fillStyle = 'rgba(255,60,60,0.28)'; ctx.fillRect(GX + c * CW, GY, CW, stageY() - GY); }
+  }
   // stage
   const sy = stageY();
   ctx.fillStyle = '#2a0f3a'; ctx.fillRect(GX, sy, COLS * CW, 10);
@@ -322,9 +336,7 @@ function draw() {
   if (belt) {                                              // Open Mic Night: the cards you were handed, free
     for (let i = 0; i < 4; i++) {
       const k = cards[i], x0 = Math.round(i * sw);
-      ctx.fillStyle = k && sel === i ? '#ffd23f' : '#333';
-      ctx.fillRect(x0 + 2, by, sw - 4, 1); ctx.fillRect(x0 + 2, by + 34, sw - 4, 1);
-      ctx.fillRect(x0 + 2, by, 1, 35); ctx.fillRect(x0 + sw - 3, by, 1, 35);
+      cardFrame(x0, by, sw, k && sel === i);
       if (!k) continue;
       const s = S[k];
       ctx.drawImage(s, Math.round(x0 + sw / 2 - s.width), by + 4, s.width * 2, s.height * 2);
@@ -335,9 +347,7 @@ function draw() {
   SLOTS.forEach((k, i) => {
     const d = UNITS[k], x0 = Math.round(i * sw), afford = laughs >= d.cost;
     ctx.globalAlpha = afford ? 1 : 0.35;
-    ctx.fillStyle = k === sel ? '#ffd23f' : '#333';
-    ctx.fillRect(x0 + 2, by, sw - 4, 1); ctx.fillRect(x0 + 2, by + 34, sw - 4, 1);
-    ctx.fillRect(x0 + 2, by, 1, 35); ctx.fillRect(x0 + sw - 3, by, 1, 35);
+    cardFrame(x0, by, sw, k === sel);
     const s = S[k];
     ctx.drawImage(s, Math.round(x0 + sw / 2 - s.width), by + 4, s.width * 2, s.height * 2);
     text(d.cost, x0 + sw / 2, by + 26, 1, afford ? '#ffd23f' : '#777');
@@ -436,5 +446,6 @@ window.GAME = {
 };
 })();
 </script>
+<script src="../../shared/home.js"></script>
 </body>
 </html>

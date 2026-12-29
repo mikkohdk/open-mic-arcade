@@ -391,7 +391,7 @@ root.ESL = { rng, makeBoard, addArrow, removeArrow, exitCells, blocker, isFree, 
 'use strict';
 const E = window.ESL, $ = id => document.getElementById(id);
 const HEART = String.fromCharCode(0x2665);
-const INK = '#3a3a3a', KEY = '#B04AE0', RED = '#e0464b';
+const INK = '#3a3a3a', KEY = '#B04AE0', RED = '#e0464b', BLOCK = '#f0a020';
 const LEVEL_KEY = 'oma.exit.level', HS_KEY = 'oma.exit.hs';
 const WIN_LINES = ['Everyone got off stage. Nobody tripped.', 'Clean exit. The audience did not even notice.',
                    'The stage manager shed a single tear.', 'Smoothest exit since the fire drill.'];
@@ -403,7 +403,7 @@ const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } cat
 const best = () => ((load(HS_KEY, [])[0]) || {}).s || 0;
 
 let level = load(LEVEL_KEY, 1), board = null, lives = 3, done = false;
-let anims = [], flashUntil = new Map(), hintId = -1, hintUntil = 0, raf = 0;
+let anims = [], flashUntil = new Map(), blockUntil = new Map(), hintId = -1, hintUntil = 0, raf = 0;
 const cv = $('cv'), ctx = cv.getContext('2d');
 let G = { cell: 20, ox: 0, oy: 0, w: 0, h: 0 };
 
@@ -457,6 +457,7 @@ function drawArrow(pts, dir, col, halo) {
 }
 function colourOf(a, now) {
   if ((flashUntil.get(a.id) || 0) > now && ((now / 90) | 0) % 2 === 0) return RED;
+  if ((blockUntil.get(a.id) || 0) > now && ((now / 140) | 0) % 2 === 0) return BLOCK;    // the arrow that was in the way
   return a.key ? KEY : INK;
 }
 function draw() {
@@ -485,7 +486,7 @@ function loop() {
   }
   anims = anims.filter(an => !an.done);
   draw();
-  if (anims.length || hintUntil > now || [...flashUntil.values()].some(v => v > now)) raf = requestAnimationFrame(loop);
+  if (anims.length || hintUntil > now || [...flashUntil.values(), ...blockUntil.values()].some(v => v > now)) raf = requestAnimationFrame(loop);
 }
 const kick = () => { if (!raf) raf = requestAnimationFrame(loop); };
 
@@ -505,7 +506,7 @@ function show(id) { document.querySelectorAll('.ov').forEach(o => o.classList.to
 function startLevel(n) {
   level = n; save(LEVEL_KEY, level);
   board = E.buildLevel(n); lives = 3; done = false;
-  anims = []; flashUntil.clear(); hintId = -1; hintUntil = 0;
+  anims = []; flashUntil.clear(); blockUntil.clear(); hintId = -1; hintUntil = 0;
   show(null); updateTop(); fit();
   if (E.showOf(n)) toast(E.showOf(n).tip);
   else if (n === 1) toast('TAP AN ARROW WITH A CLEAR WAY OUT');
@@ -531,6 +532,7 @@ function tapArrow(a) {
     lives--;
     anims.push({ a, kind: 'bounce', P: travelPath(a, bl.steps + 2), dist: bl.steps + 0.35, s: 0, t0: now, dur: 380 });
     flashUntil.set(a.id, now + 750);
+    blockUntil.set(bl.id, now + 1300);
     if (navigator.vibrate) { try { navigator.vibrate(60); } catch (e) {} }
     updateTop();
     if (lives <= 0) { done = true; setTimeout(loseLevel, 650); }
@@ -606,5 +608,6 @@ window.GAME = { get board() { return board; }, get lives() { return lives; }, ge
 if ('serviceWorker' in navigator && location.protocol.startsWith('http'))
   navigator.serviceWorker.register('../../sw.js', { scope: '../../' }).catch(() => {});
 </script>
+<script src="../../shared/home.js"></script>
 </body>
 </html>

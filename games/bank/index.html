@@ -91,7 +91,7 @@ button:disabled{opacity:.35}
   <div class="card"><div class="tag">PLAYERS</div><div class="players" id="lobbyPlayers"></div></div>
   <div id="hostStart" class="card" hidden>
     <div class="tag">STARTING MONEY FOR EVERYONE</div>
-    <input id="startIn" inputmode="numeric" value="100 000 €">
+    <input id="startIn" inputmode="numeric" value="" placeholder="100 000 €">
     <div style="height:10px"></div>
     <button class="go" id="startBtn">START THE GAME</button>
     <p class="sub" style="margin-top:10px">Keep this phone awake during the game. Payments wait while it sleeps.</p>
@@ -108,7 +108,8 @@ button:disabled{opacity:.35}
   <div class="row"><button class="go" id="payBtn">PAY</button><button id="askBtn">GET FROM BANK</button></div>
   <div id="wait"></div>
   <div id="asks" class="card" hidden><div class="tag">PLAYERS ASKING THE BANK</div><div id="askList"></div></div>
-  <div class="row" style="margin-top:20px"><button class="small" id="inviteBtn">INVITE</button><button class="small" id="endBtn">END GAME</button></div>
+  <div class="row" style="margin-top:20px"><button class="small" id="inviteBtn">INVITE</button></div>
+  <div class="row" style="margin-top:56px"><button class="small" id="endBtn" style="position:relative;overflow:hidden">END GAME</button></div>
 </section>
 
 <!-- the end: everyone's money is shown -->
@@ -191,7 +192,7 @@ function settle() {
   if (G.pending.length !== before) persist();
 }
 function result(q, r) {
-  if (q.type === 'join') return;
+  if (q.type === 'join') { if (r === 'taken') { toast('That is the banker\'s name. Pick another.'); leave(); } return; }
   if (r === 'ok') toast(q.type === 'pay' ? 'Paid ✓' : 'Money from the bank ✓');
   else if (r === 'short') toast('Not enough money');
   else if (r === 'no') toast('The bank said no');
@@ -259,7 +260,7 @@ function render() {
   if (G.host) $('askList').innerHTML = L.asks.map(a => '<div class="ask"><div class="who"><b>' + esc(nameOf(a.pid)) + '</b> asks<br>' + money(a.amt) +
     '</div><button class="ok" data-yes="' + a.rid + '">YES</button><button class="no" data-no="' + a.rid + '">NO</button></div>').join('<div style="height:8px"></div>');
   $('inviteBtn').hidden = $('endBtn').hidden = false;
-  $('endBtn').textContent = G.host ? 'END GAME' : 'LEAVE';
+  if (!endHold) $('endBtn').textContent = G.host ? 'HOLD TO END GAME' : 'HOLD TO LEAVE';
   // ticker: the last three moves, nothing more
   $('ticker').hidden = false;
   $('ticker').innerHTML = L.ticker.length ? L.ticker.map(x => '<div>' + esc(x.from) + ' → ' + esc(x.to) + ' <span class="a">' + money(x.amt) + '</span></div>').join('')
@@ -286,9 +287,13 @@ document.addEventListener('click', e => {
     if (navigator.share) navigator.share({ title: 'Board Game Bank', text: 'Join my board game bank, code ' + G.code, url: link() }).catch(() => {});
     else navigator.clipboard && navigator.clipboard.writeText(link()).then(() => toast('Link copied'));
   }
-  else if (b.dataset.yes || b.dataset.no) { if (BANK.decide(G.ledger, b.dataset.yes || b.dataset.no, !!b.dataset.yes)) changed(); }
+  else if (b.dataset.yes || b.dataset.no) {
+    if (Date.now() - decidedAt < 1000) return;              // a quick second tap lands on the next ask's button: ignore it
+    decidedAt = Date.now();
+    if (BANK.decide(G.ledger, b.dataset.yes || b.dataset.no, !!b.dataset.yes)) changed(); }
 });
 
+let decidedAt = 0;
 // ---------- start, join, leave ----------
 $('nameIn').value = localStorage.getItem(NAME) || '';
 function myName() {
@@ -317,10 +322,19 @@ $('lobbyLeave').onclick = () => {
   leave();
 };
 $('overBtn').onclick = leave;
-$('endBtn').onclick = () => {
-  if (G.host) { if (confirm('End the game and show everyone\'s money?')) { G.ledger.ended = true; changed(); } }
-  else if (confirm('Leave this game on this phone?')) leave();
-};
+// END GAME / LEAVE: hold for a second (a stray tap ended the game for everyone)
+let endHold = 0;
+function endStop() { clearInterval(endHold); endHold = 0; $('endBtn').style.background = ''; if (G) render(); }
+$('endBtn').addEventListener('pointerdown', e => {
+  e.preventDefault(); const t0 = Date.now(); endStop();
+  endHold = setInterval(() => {
+    const p = Math.min(1, (Date.now() - t0) / 1000);
+    $('endBtn').style.background = 'linear-gradient(90deg,#c0392b ' + (p * 100) + '%,transparent ' + (p * 100) + '%)';
+    if (p >= 1) { endStop(); if (G.host) { G.ledger.ended = true; changed(); } else leave(); }
+  }, 30);
+});
+['pointerup', 'pointerleave', 'pointercancel'].forEach(ev => $('endBtn').addEventListener(ev, () => { if (endHold) endStop(); }));
+$('startIn').addEventListener('focus', e => e.target.select());
 $('startIn').addEventListener('input', e => { const n = num(e.target.value); e.target.value = n ? money(n) : ''; });
 $('startBtn').onclick = () => { if (BANK.startGame(G.ledger, num($('startIn').value) || 100000)) changed(); };
 $('inviteBtn').onclick = () => { invite($('inviteBox2')); $('inviteOv').hidden = false; };
@@ -379,5 +393,6 @@ render();
 window.BANKUI = { get G() { return G; }, get L() { return L; } };
 })();
 </script>
+<script src="../../shared/home.js"></script>
 </body>
 </html>

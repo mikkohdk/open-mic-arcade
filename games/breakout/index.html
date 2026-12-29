@@ -326,6 +326,7 @@ function tick(dt) {
     hearts--; kick(5, 150); pop('BOO!', padX, py - 10, '#ff4d4d');
     if (hearts <= 0) return gameOver();
     newBall();
+    PX.banner('MISSED! TAP TO LAUNCH');
   }
   if (!bricks.some(b => b.type !== 'steel')) return levelClear();
 
@@ -428,7 +429,7 @@ function draw() {
     else ctx.fillRect(Math.round(px) - 1, py, 3, 1);
   });
   for (const b of balls) { ctx.fillStyle = '#ffd23f'; ctx.fillRect(Math.round(b.x - 1), Math.round(b.y - 1), 3, 3); }
-  if (balls.length === 1 && balls[0].stuck && (t * 3 | 0) & 1) text('TAP', padX, py - 14, 1, '#777');
+  if (balls.length === 1 && balls[0].stuck && (t * 3 | 0) & 1) text('TAP', padX, py - 14, 1, '#ffd23f');   // brighter: it was easy to miss
 }
 
 // ---------- screens ----------
@@ -521,5 +522,6 @@ window.GAME = {
 };
 })();
 </script>
+<script src="../../shared/home.js"></script>
 </body>
 </html>

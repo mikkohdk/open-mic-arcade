@@ -22,6 +22,8 @@ button.go:active{transform:translateY(3px);box-shadow:0 1px 0 #1d1d1b}
 .screen{display:none;min-height:100%;max-width:560px;margin:0 auto;padding:16px}
 .screen.on{display:flex;flex-direction:column}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+@keyframes nudge{0%,100%{transform:translateX(0)}20%{transform:translateX(-10px)}40%{transform:translateX(10px)}60%{transform:translateX(-6px)}80%{transform:translateX(6px)}}
+.pad.nudge{animation:nudge .4s}
 </style>
 </head>
 <body>
@@ -247,6 +249,8 @@ function setupPart(){
 
 $('startBtn').onclick=()=>{parts=MODES[mode];n=parts.length;cur=0;sections=[];setupPart()};
 $('doneBtn').onclick=()=>{
+  // a blank part can't be passed on: the pad wiggles instead (fast tappers skipped whole parts)
+  if(!strokes.some(s=>!s.erase)){const p=$('pad');p.classList.remove('nudge');void p.offsetWidth;p.classList.add('nudge');return}
   const c=document.createElement('canvas');c.width=W*dpr;c.height=H*dpr;
   const x=c.getContext('2d');x.scale(dpr,dpr);strokes.forEach(s=>paint(x,s));
   sections[cur]=c;
@@ -378,5 +382,6 @@ $('upFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)retur
 if ('serviceWorker' in navigator && location.protocol.startsWith('http'))
   navigator.serviceWorker.register('../../sw.js', { scope: '../../' }).catch(() => {});
 </script>
+<script src="../../shared/home.js"></script>
 </body>
 </html>

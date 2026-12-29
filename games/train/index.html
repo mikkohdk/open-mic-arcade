@@ -94,6 +94,7 @@ const OBST = {   // half-width, half-height of the hit box, and what it is calle
 // ---------- state ----------
 let state = 'menu';
 let lane = 1, px = LANES[1], dist = 0, speed = T.startSpeed, score = 0, hearts = T.hearts;
+let steerAt = -9, steerDir = 0;
 let invuln = 0, coffeeT = 0, t = 0, nextRow = 0, nextStation = T.station, stationT = 0, roadOff = 0;
 let objs = [];
 let pointerStart = null;
@@ -223,6 +224,12 @@ function draw() {
       case 'heart': ctx.drawImage(HEARTS, x - 2, y - 2); break;
     }
   }
+  // steering feedback: the lane you moved to glows for a moment and an arrow points the way
+  if (t - steerAt < 0.35) {
+    const k = 1 - (t - steerAt) / 0.35;
+    ctx.globalAlpha = 0.18 * k; ctx.fillStyle = '#3fd0ff'; ctx.fillRect(LANES[lane] - 16, y0 - 60, 32, 70); ctx.globalAlpha = 1;
+    PX.text(steerDir < 0 ? '<' : '>', Math.round(px) + steerDir * 10, y0 - 3, 1, '#3fd0ff');
+  }
   // runner: blinks after a hit, yellow outline during coffee rush
   if (!(invuln > 0 && ((t * 12 | 0) & 1))) {
     if (coffeeT > 0 && ((t * 10 | 0) & 1)) { ctx.fillStyle = '#ffd23f'; ctx.fillRect(Math.round(px) - 4, y0 - 5, 8, 9); ctx.fillStyle = '#000'; ctx.fillRect(Math.round(px) - 3, y0 - 4, 6, 7); }
@@ -271,7 +278,7 @@ PX.setup({
 });
 
 // ---------- input: tap a side, swipe, or arrow keys ----------
-function steer(dir) { if (state === 'play') lane = clamp(lane + dir, 0, 2); }
+function steer(dir) { if (state === 'play') { lane = clamp(lane + dir, 0, 2); steerAt = t; steerDir = dir; } }
 window.addEventListener('pointerdown', e => {
   if (state !== 'play' || (e.target.closest && e.target.closest('button'))) return;
   pointerStart = { x: e.clientX, y: e.clientY };
@@ -302,5 +309,6 @@ showMenu();
 window.GAME = { get state() { return state; }, get dist() { return dist; }, get hearts() { return hearts; }, start };
 })();
 </script>
+<script src="../../shared/home.js"></script>
 </body>
 </html>
