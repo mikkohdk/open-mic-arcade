@@ -44,4 +44,4 @@ update 20 times per second. Nothing runs on menus or the pause screen, or when t
 | `manifest.webmanifest`, `icon-*.png` | home-screen app settings and icon |
 
 Each game has a `T` object at the top of its script with the difficulty settings.
-Rush, Haitariukko, Exit Stage Left and Board Game Bank are self-contained and don't use the shared engine. Haitariukko's Carnival caricature button only works inside claude.ai, so it stays hidden here.
+Rush, Haitariukko, Exit Stage Left and Board Game Bank are self-contained and don't use the shared engine. Haitariukko's **AI carnival sketch** button turns the finished figure into a charcoal carnival caricature with a name and a short story. It needs Claude, so it only draws inside the claude.ai copy of the game (a private page of Mikko's, linked from the button). On this site the button shows the drawing to save and that link; in Claude, "AI sketch from a saved drawing" takes the saved picture. Keep the claude.ai copy in step when `games/haitari/index.html` changes.

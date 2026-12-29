@@ -6,6 +6,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <link rel="icon" href="../../icon-180.png">
 <title>Haitariukko</title>
+<meta name="claude:search" content="Haitariukko is a pass-and-play folding-paper drawing game, also called exquisite corpse. Each player draws one strip of a figure on the phone without seeing the rest, then the paper unfolds. An AI artist can turn the finished figure into a charcoal carnival caricature with a name and a short story.">
 <style>
 :root{color-scheme:light dark;--bg:light-dark(#f6c445,#2b2410);--ink:light-dark(#1d1d1b,#f7efd8);--paper:#fffdf6;--red:#e5372b;--soft:light-dark(#e9b52f,#3a3117)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -66,7 +67,7 @@ button.go:active{transform:translateY(3px);box-shadow:0 1px 0 #1d1d1b}
   </div>
   <button class="go" id="startBtn" style="margin-top:10px;font-size:20px;padding:0 34px">Start drawing</button>
   <button id="arcadeBtn" onclick="location.href='../../index.html'">Arcade</button>
-  <label class="cariUp" id="upWrap" hidden>Caricature a saved drawing<input type="file" id="upFile" accept="image/*"></label>
+  <label class="cariUp" id="upWrap" hidden>AI sketch from a saved drawing<input type="file" id="upFile" accept="image/*"></label>
 </section>
 
 <style>
@@ -133,7 +134,7 @@ button.go:active{transform:translateY(3px);box-shadow:0 1px 0 #1d1d1b}
 <section class="screen" id="reveal">
   <h2>Unfold!</h2>
   <div class="paper" id="paper"></div>
-  <button class="go" id="cariBtn" hidden style="width:100%;font-size:19px">Carnival caricature</button>
+  <button class="go" id="cariBtn" style="width:100%;font-size:19px">AI carnival sketch ✨</button>
   <div class="row" style="width:100%"><button id="saveBtn" style="flex:1">Save picture</button><button id="againBtn" style="flex:1">Play again</button></div>
   <button onclick="location.href='../../index.html'" style="width:100%">Arcade</button>
   <div id="saveBox">Long-press the picture to save or share it.<img id="saveImg" alt="The finished haitariukko"></div>
@@ -147,11 +148,17 @@ button.go:active{transform:translateY(3px);box-shadow:0 1px 0 #1d1d1b}
 .pen{width:70px;height:70px;animation:wob .9s ease-in-out infinite alternate}
 @keyframes wob{from{transform:rotate(-14deg) translate(-10px,0)}to{transform:rotate(14deg) translate(10px,4px)}}
 #cariMsg{margin:0;font-size:14px;max-width:36ch}
+#cariName{font-size:34px;margin:0}
+#cariStory{margin:0;font-size:17px;line-height:1.5;max-width:40ch;text-align:left}
+#openClaude{display:flex;align-items:center;justify-content:center;width:100%;text-decoration:none;min-height:48px;border-radius:14px;border:2.5px solid #1d1d1b;background:var(--red);color:#fff;font:800 17px Nunito,system-ui,-apple-system,sans-serif;box-shadow:0 4px 0 #1d1d1b}
 </style>
 <section class="screen" id="cari">
   <h2>Step right up!</h2>
   <div class="frame" id="frame"></div>
+  <h2 class="hand" id="cariName" hidden></h2>
+  <p id="cariStory" hidden></p>
   <p id="cariMsg"></p>
+  <a class="go" id="openClaude" hidden href="#">Open Haitariukko in Claude</a>
   <div class="row" style="width:100%"><button id="cariBack" style="flex:1">Back</button><button class="go" id="cariRedo" style="flex:1">Draw another</button></div>
 </section>
 
@@ -291,11 +298,27 @@ STYLE: real carnival caricature, black and white charcoal on off-white paper
 - Strong shading: smudged grey tone on one side of the face, under the nose, chin, ears and hair; soft cast shadow under the figure; a few white highlights.
 - Put this in <defs> and use it: <filter id="ch"><feTurbulence type="fractalNoise" baseFrequency="0.8" numOctaves="2" seed="3" result="n"/><feDisplacementMap in="SourceGraphic" in2="n" scale="3.5"/></filter> on all ink lines, and <filter id="sm"><feGaussianBlur stdDeviation="9"/></filter> on the grey shading shapes (fill #000 with opacity 0.15 to 0.35).
 - Background: #f4f1ea. Small handwritten-looking signature "M" in a corner.
-- Give the character a funny nickname (2 to 4 words, English) that plays on its oddest features, like a carnival artist scrawling a name across the bottom. Write it in large, clearly legible charcoal capitals: <text> with font-family "Marker Felt, Chalkboard, Comic Sans MS, sans-serif", font-weight bold, fill #222, slightly rotated, filter="url(#ch)", plus one rough underline stroke. No banner shape, no script or cursive fonts. No other text.
+- Give the character a funny nickname (2 to 4 words, English) that plays on its oddest features, like a carnival artist scrawling a name across the bottom. Use exactly the NAME you write in the first line of your reply. Write it in large, clearly legible charcoal capitals: <text> with font-family "Marker Felt, Chalkboard, Comic Sans MS, sans-serif", font-weight bold, fill #222, slightly rotated, filter="url(#ch)", plus one rough underline stroke. No banner shape, no script or cursive fonts. No other text.
 - viewBox="0 0 600 800", width="600" height="800". Only shapes, paths, gradients, filters. No <image>, scripts, external links or fonts.
-Reply with the SVG markup only, starting with <svg and ending with </svg>.`;
 
-function cariShow(msg){$('frame').innerHTML=PEN;$('cariMsg').textContent=msg;show('cari')}
+ALSO GIVE IT A LIFE
+Before the SVG, write exactly two lines:
+NAME: the nickname
+STORY: a short, funny, warm life story of this character in 3 to 4 sentences (about 60 words, English, family friendly). Build it on what the drawing actually shows: its odd features, the action pose you chose, where it works at the carnival, one secret or dream. No line breaks inside the story.
+Then the SVG markup, starting with <svg and ending with </svg>. Nothing after it.`;
+
+function cariShow(msg){$('frame').innerHTML=PEN;$('frame').style.aspectRatio='';$('cariName').hidden=$('cariStory').hidden=true;$('openClaude').hidden=true;$('cariRedo').hidden=false;$('cariMsg').textContent=msg;show('cari')}
+// The AI artist needs Claude. On the arcade's own site there is none, so the button shows the drawing to save
+// and a link to this same game on claude.ai, where "AI sketch from a saved drawing" takes the saved picture.
+const CLAUDE_URL='https://claude.ai/artifact/AV72Zn4G55YxsKKyQUXe3m';   // this game as a private claude.ai page (owner only)
+function noArtist(){
+  backTo='reveal';const c=composite().c,im=new Image();im.alt='The finished haitariukko';im.src=c.toDataURL('image/png');
+  $('frame').replaceChildren(im);$('frame').style.aspectRatio=c.width+'/'+c.height;
+  $('cariName').hidden=$('cariStory').hidden=true;$('cariRedo').hidden=true;
+  $('cariMsg').textContent='The AI artist works inside Claude. 1. Long-press the picture and save it. 2. Open Haitariukko in Claude. 3. Tap "AI sketch from a saved drawing" and pick the picture. You get a carnival sketch, a name and a story.';
+  $('openClaude').hidden=!CLAUDE_URL;$('openClaude').href=CLAUDE_URL||'#';
+  show('cari');
+}
 async function caricature(blob){
   lastBlob=blob;if(ctl)ctl.abort();ctl=new AbortController();const my=ctl;
   cariShow('Sharpening the markers…');$('cariRedo').disabled=true;
@@ -305,16 +328,27 @@ async function caricature(blob){
     if(my!==ctl)return;
     const m=(r.text||'').match(/<svg[\s\S]*<\/svg>/i);
     if(!m)throw{message:'The artist got distracted. Try again.'};
+    const head=(r.text||'').slice(0,m.index);
+    const name=((head.match(/NAME:\s*(.+)/i)||[])[1]||'').trim().slice(0,60);
+    const story=((head.match(/STORY:\s*([\s\S]+)/i)||[])[1]||'').replace(/\s+/g,' ').trim().slice(0,700);
     let svg=m[0];if(!/xmlns=/.test(svg))svg=svg.replace(/<svg/i,'<svg xmlns="http://www.w3.org/2000/svg"');
     const url=URL.createObjectURL(new Blob([svg],{type:'image/svg+xml'}));
     const im=new Image();
-    im.onload=()=>{ // turn into PNG so long-press save works everywhere
-      const c=document.createElement('canvas');c.width=1200;c.height=1600;
-      const x=c.getContext('2d');x.fillStyle='#f4f1ea';x.fillRect(0,0,1200,1600);x.drawImage(im,0,0,1200,1600);
+    im.onload=()=>{ // turn into PNG so long-press save works everywhere; the story goes under the picture
+      const x0=document.createElement('canvas').getContext('2d'),F='36px "Marker Felt","Chalkboard SE","Comic Sans MS",sans-serif';
+      x0.font=F;const lines=[];let ln='';
+      for(const w of story.split(' ')){const tr=ln?ln+' '+w:w;if(x0.measureText(tr).width>1080&&ln){lines.push(ln);ln=w}else ln=tr}
+      if(ln)lines.push(ln);
+      const extra=story?80+lines.length*48:0,c=document.createElement('canvas');c.width=1200;c.height=1600+extra;
+      const x=c.getContext('2d');x.fillStyle='#f4f1ea';x.fillRect(0,0,1200,c.height);x.drawImage(im,0,0,1200,1600);
       try{const d=x.getImageData(0,0,1200,1600),p=d.data;for(let i=0;i<p.length;i+=4){let g=.3*p[i]+.59*p[i+1]+.11*p[i+2];g+=(Math.random()-.5)*14;p[i]=g+6;p[i+1]=g+4;p[i+2]=g}x.putImageData(d,0,0)}catch(e){}
+      if(story){x.fillStyle='#222';x.font=F;lines.forEach((l,i)=>x.fillText(l,60,1640+i*48))}
       let src=url;try{src=c.toDataURL('image/png')}catch(e){}
-      const out=new Image();out.alt='Carnival caricature';out.src=src;$('frame').replaceChildren(out);
-      $('cariMsg').textContent='Long-press the picture to save or share it.';
+      const out=new Image();out.alt='Carnival caricature of '+(name||'the character');out.src=src;$('frame').replaceChildren(out);
+      $('frame').style.aspectRatio='1200/'+c.height;
+      $('cariName').textContent=name;$('cariName').hidden=!name;
+      $('cariStory').textContent=story;$('cariStory').hidden=!story;
+      $('cariMsg').textContent='Long-press the picture to save or share it. The story is on the picture too.';
     };
     im.onerror=()=>{$('frame').textContent='';$('cariMsg').textContent='That one came out smudged. Try again.'};
     im.src=url;
@@ -324,7 +358,7 @@ async function caricature(blob){
     $('cariMsg').textContent=e.code==='rate_limited'?'The artist needs a short break. Try again in a minute.':e.code==='not_granted'?'Caricatures need permission to ask Claude.':(e.message||'Something went wrong. Try again.');
   }finally{if(my===ctl)$('cariRedo').disabled=false}
 }
-$('cariBtn').onclick=()=>{backTo='reveal';composite().c.toBlob(b=>b&&caricature(b),'image/png')};
+$('cariBtn').onclick=()=>{if(!sample)return noArtist();backTo='reveal';composite().c.toBlob(b=>b&&caricature(b),'image/png')};
 $('cariRedo').onclick=()=>{if(lastBlob)caricature(lastBlob)};
 $('cariBack').onclick=()=>{if(ctl)ctl.abort();ctl=null;show(backTo)};
 $('upFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)return;backTo='start';
@@ -333,7 +367,7 @@ $('upFile').onchange=e=>{const f=e.target.files[0];e.target.value='';if(!f)retur
 (async()=>{try{
   const s=await window.claude?.use?.('sample');if(!s)return;
   const lim=await s.limits?.();if(lim&&!lim.images)return;
-  sample=s;$('cariBtn').hidden=false;$('upWrap').hidden=false;
+  sample=s;$('upWrap').hidden=false;
 }catch(e){}})();
 }
 </script>
