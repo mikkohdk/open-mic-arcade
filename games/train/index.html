@@ -261,7 +261,7 @@ function gameOver(word) {
   const rank = PX.hs.record(HS, sc, Math.floor(dist));
   $('overMsg').textContent = LINES[word] || 'The train left without you.';
   $('overScore').textContent = 'SCORE ' + sc + ' - ' + Math.floor(dist) + ' m' + (rank === 0 ? ' - NEW BEST!' : '');
-  PX.hs.render($('hsOver'), HS, rank, 'M');
+  PX.hs.render($('hsOver'), HS, rank);
   setState('over');
 }
 

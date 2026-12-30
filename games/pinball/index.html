@@ -24,7 +24,7 @@
 
 <div class="ov on" id="menu">
   <h1>COMEDY CLUB<br>PINBALL</h1>
-  <p>Tap to launch. Hold left or right to flip.</p>
+  <p>Tap to launch. Hold to flip.</p>
   <button class="b" id="btnPlay">PLAY</button>
   <a class="b alt" href="../../index.html">ARCADE</a>
   <div class="hst">HIGH SCORES</div>
@@ -141,6 +141,7 @@ function newBall() {
   inLane = true; held = 0; gate = false;
 }
 function start() {
+  flipped = false;
   score = 0; ballNo = 1; mult = 1; t = 0;
   buildTable(); extras = []; newBall();
   for (const l of lanes) l.lit = false;

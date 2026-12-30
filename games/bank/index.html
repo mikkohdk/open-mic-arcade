@@ -192,7 +192,7 @@ function settle() {
   if (G.pending.length !== before) persist();
 }
 function result(q, r) {
-  if (q.type === 'join') { if (r === 'taken') { toast('That is the banker\'s name. Pick another.'); leave(); } return; }
+  if (q.type === 'join') { if (r === 'taken') { toast('That is the banker\'s name. Pick another.'); setTimeout(leave, 0); } return; }
   if (r === 'ok') toast(q.type === 'pay' ? 'Paid ✓' : 'Money from the bank ✓');
   else if (r === 'short') toast('Not enough money');
   else if (r === 'no') toast('The bank said no');
