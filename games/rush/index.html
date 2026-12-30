@@ -152,7 +152,7 @@ const T = {
   dpsPer: 0.9,        // damage per second per comedian
   bulletSpeed: 220,
   maxN: 9999,
-  hecklerHp: 2.5,     // hit points of one heckler on level 1 (one joke hits one heckler only)
+  hecklerHp: 1.6,     // hit points of one heckler on level 1 (one joke hits one heckler only)
   hpGrowth: 1.3,      // heckler/crate toughness multiplier per level
   // boss HP follows the crowd you bring: it would take this many seconds of perfect aim to win
   // (real fights run ~2x longer: the boss sways and tomatoes thin the crowd). A fixed HP melted big crowds and walled small ones.
@@ -164,6 +164,9 @@ const T = {
   weaponTime: 15,     // seconds a joke-type power-up lasts
   cannonTime: 10,
   helperTime: 12,
+  powerGate: 0.4,     // chance a gate pair offers +joke power instead of a crowd gate
+  hordeSize: 2,       // heckler hordes are this many times the old size
+  hordeShare: 0.35,   // ...plus this share of your crowd: a joke drops one heckler, so only joke power (more jokes) clears a big horde
 };
 
 // joke types (weapons)
@@ -217,19 +220,19 @@ function sprite(rows, only, pal) {   // only = paint every pixel this colour (wh
   }));
   return c;
 }
-const HEK_ROWS = ['.ggg.', '.fff.', 'rrrrr', 'frrrf', '.rrr.', '.d.d.', '.d..d'];
+const HEK_ROWS = ['..ggg..', '.ggggg.', '.fffff.', '.fkfkf.', '..fdf..', '.rrrrr.', 'rrrrrrr', 'frrrrrf', '.rrrrr.', '.dd.dd.', '.d...d.'];
 // the crew's look comes from the shop (shirt colour and hat); rebuilt when it changes
 const SHIRTS = [['BLUE', '#3fd0ff', 0], ['GREEN', '#3c3', 40], ['ORANGE', '#ff9f1c', 40], ['PINK', '#ff6fd8', 60], ['WHITE', '#eeeeee', 60]];
-const HATS = [['HAIR', null, 0], ['CAP', ['.www.', 'wwwww'], 50], ['BEANIE', ['.rrr.', 'rrrrr'], 50], ['TOP HAT', ['.mmm.', '.mmm.', 'mmmmm'], 90], ['CROWN', ['h.h.h', 'hhhhh'], 150]];
+const HATS = [['HAIR', null, 0], ['CAP', ['..www..', '.wwwwww'], 50], ['BEANIE', ['..rrr..', '.rrrrr.'], 50], ['TOP HAT', ['..mmm..', '..mmm..', '.mmmmm.'], 90], ['CROWN', ['.h.h.h.', '.hhhhh.'], 150]];
 let COM_A, COM_B;
 function buildCrew(shirt, hat) {
   const pal = { s: SHIRTS[shirt][1] };
-  const top = HATS[hat][1] ? [...HATS[hat][1], '.fff.'] : ['.hhh.', '.fff.'];
-  COM_A = sprite([...top, 'sssss', 'fsssf', '.sss.', '.l.l.', '.l..l'], null, pal);
-  COM_B = sprite([...top, 'sssss', 'fsssf', '.sss.', '.l.l.', 'l..l.'], null, pal);
+  const top = [...(HATS[hat][1] || ['..hhh..', '.hhhhh.']), '.fffff.', '.fkfkf.', '..fff..'];
+  COM_A = sprite([...top, '.sssss.', 'sssssss', 'fsssssf', '.sssss.', '.ll.ll.', '.l...l.'], null, pal);
+  COM_B = sprite([...top, '.sssss.', 'sssssss', 'fsssssf', '.sssss.', '.ll.ll.', '..l.l..'], null, pal);
 }
 const HEK_A = sprite(HEK_ROWS);
-const HEK_B = sprite(['fggg.', 'ffff.', 'rrrrr', '.rrrf', '.rrr.', '.d.d.', 'd..d.']);
+const HEK_B = sprite(['..ggg..', '.ggggg.', '.fffff.', '.fkfkf.', '..fdf..', '.rrrrr.', 'rrrrrrr', 'frrrrrf', '.rrrrr.', '.dd.dd.', '..d.d..']);
 const HEK_W = sprite(HEK_ROWS, '#ffffff');
 const BOSS_ROWS = [
   '....ggggggg....',
@@ -328,14 +331,14 @@ function drawText(str, cx, y, sc, col) {
 function drawTextS(str, cx, y, sc, col) { drawText(str, cx + 1, y + 1, sc, '#000'); drawText(str, cx, y, sc, col); }
 
 // crowd formation: a packed sunflower blob, up to MAXF figures drawn, so a big crowd looks big
-const MAXF = 200;
+const MAXF = 150;
 const OFF = [];
 for (let i = 0; i < MAXF; i++) {
-  const r = 2.3 * Math.sqrt(i), a = i * 2.39996;
-  OFF.push({ x: r * Math.cos(a), y: r * Math.sin(a) * 0.75 });
+  const r = 3.2 * Math.sqrt(i), a = i * 2.39996;
+  OFF.push({ x: r * Math.cos(a), y: r * Math.sin(a) * 0.62 });
 }
 const SORTED = OFF.map((_, i) => i).sort((a, b) => OFF[a].y - OFF[b].y);
-const rad = n => 2.3 * Math.sqrt(Math.min(Math.max(n, 1), MAXF)) + 3;
+const rad = n => 3.2 * Math.sqrt(Math.min(Math.max(n, 1), MAXF)) + 4;
 const SPEAKER = sprite(['kkkkkkkkk', 'kmmmkmmmk', 'km.mkm.mk', 'kmmmkmmmk', 'kkkkkkkkk', '.m.....m.']);
 
 // ---------- helpers & storage ----------
@@ -363,7 +366,7 @@ const UPS = [
   { k: 'heart', name: 'EXTRA HEART',      what: '+1 heart per run',          max: 2,  base: 150 },
 ];
 const upCost = u => u.base * (ups[u.k] + 1) * (ups[u.k] + 2) / 2;
-const jokeMult = () => 1 + 0.1 * ups.jokes;
+const jokeMult = () => (1 + 0.1 * ups.jokes) * (1 + 0.25 * gunLv);
 const startCrew = lv => T.startSquad + T.startPerLevel * (lv - 1) + 2 * ups.crew;
 function saveUps() { save('omssr.ups', ups); save('omssr.coins', coins); }
 buildCrew(ups.shirt, ups.hat);
@@ -376,7 +379,7 @@ let mines = [], rings = [];
 let events = [], evi = 0, gates = [], mobs = [], bullets = [], tomatoes = [], parts = [], pops = [], fallers = [];
 let things = [], cannons = [], helpers = [], boss = null, crossing = null;
 let keyDir = 0, pointerDown = false;
-let bossN = 0, peakN = 0, keepN = 0, propOff = 0, stairs = null, dailyRun = false, levelStartAt = 0, lastTapAt = 0;
+let gunLv = 0, bossN = 0, peakN = 0, keepN = 0, propOff = 0, stairs = null, dailyRun = false, levelStartAt = 0, lastTapAt = 0;
 // the crowd's height on screen: home row normally; in the boss fight you can also drag it up and down (dodge, get closer)
 let syv = 260, ty = null, keyDirY = 0;
 const squadY = () => syv;
@@ -438,7 +441,8 @@ function badGate(lv) {
   if (r < 0.9) return { op: '/', v: 2 };
   return { op: '/', v: 3 };
 }
-const isGood = g => g.op === '+' || g.op === 'x';
+const isGood = g => g.op === '+' || g.op === 'x' || g.op === 'p';
+const gateLabel = g => g.op === 'p' ? 'POW+' + g.v : g.op + g.v;
 function piece(x0, x1, g) {
   // from level 2, some gates are "shoot to improve" (dashed border)
   return { x0, x1, op: g.op, v: g.v, shoot: level >= 2 && gR() < 0.35, acc: 0, flash: 0 };
@@ -448,7 +452,8 @@ function pairGates(lv, seg) {
   const bothGood = Math.max(0.08, 0.28 - 0.02 * lv);
   const bothBad = lv >= 3 ? Math.min(0.25, 0.04 * lv) : 0;
   let a, b;
-  if (seg < 2 || r < 1 - bothGood - bothBad) { a = goodGate(lv); b = badGate(lv); }
+  if (seg >= 1 && gR() < T.powerGate) { a = { op: 'p', v: 1 }; b = gR() < 0.6 ? goodGate(lv) : badGate(lv); }   // more power or more crew?
+  else if (seg < 2 || r < 1 - bothGood - bothBad) { a = goodGate(lv); b = badGate(lv); }
   else if (r < 1 - bothBad) { a = goodGate(lv); b = goodGate(lv); }
   else { a = badGate(lv); b = badGate(lv); }
   return gR() < 0.5 ? [a, b] : [b, a];
@@ -493,7 +498,7 @@ function genLevel(lv) {
 
 function spawnMob(x, y, c, s, home) {
   c = Math.max(2, c);
-  const hu = T.hecklerHp * (1 + 0.1 * s) * unit();
+  const hu = T.hecklerHp * (1 + 0.2 * s) * unit();
   mobs.push({ x, y, c, hu, cur: hu, home });   // cur = HP of the heckler in front
 }
 
@@ -537,7 +542,7 @@ function spawn(ev) {
   if (ev.type === 'gate') {
     gateRows(level, ev.s).forEach((pieces, i) => gates.push({ y: -16 - i * 26, pieces, used: false, pick: -1 }));
   } else if (ev.type === 'mob') {
-    spawnMob(grnd(30, 150), -20, Math.round((3 + level * 1.5 + ev.s * 1.8) * grnd(0.8, 1.25)), ev.s, 12);
+    spawnMob(grnd(40, 140), -30, Math.round((3 + level * 1.5 + ev.s * 1.8) * (level === 1 ? 1.3 : T.hordeSize) * grnd(0.8, 1.25) + (ev.s >= 1 ? N * T.hordeShare : 0)), ev.s, 10);
   } else if (ev.type === 'extra') {
     spawnExtra(ev.s);
   } else if (ev.type === 'crossing') {
@@ -563,16 +568,17 @@ function burst(x, y, col, n) {
 
 function applyGate(g) {
   g.passAt = t;                                  // the gate you ran through lights up: cause and effect on the first pass
-  if (g.op === '+') N += g.v;
+  if (g.op === 'p') { gunLv = Math.min(10, gunLv + g.v); banner('JOKE POWER ' + gunLv + '!'); }
+  else if (g.op === '+') N += g.v;
   else if (g.op === '-') { N -= g.v; lastCause = CAUSE.gate; }
   else if (g.op === 'x') N *= g.v;
   else { N = Math.floor(N / g.v); lastCause = CAUSE.gate; }
   N = Math.min(T.maxN, Math.max(0, N));
   pulse = 0.35;
-  const good = g.op === '+' || g.op === 'x';
+  const good = isGood(g);
   if (good) score += 10 * level;                  // the score moves from the first gate on
   burst(sx, squadY(), good ? '#1fbf5f' : '#ff4d4d', 8);
-  pop(g.op + g.v, sx + (sx < MID ? 30 : -30), squadY() - rad(N) - 6, good ? '#1fbf5f' : '#ff4d4d');   // beside the crowd count, not on it
+  pop(gateLabel(g), sx + (sx < MID ? 30 : -30), squadY() - rad(N) - 6, good ? '#1fbf5f' : '#ff4d4d');   // beside the crowd count, not on it
   if (!good) kick(2, 40);
   sfx(good ? 'good' : 'bad');
 }
@@ -580,10 +586,11 @@ function applyGate(g) {
 // each joke that hits a dashed gate nudges its number up; red gates can flip to green
 function shootGate(g, dmg) {
   g.acc += dmg; g.flash = 0.08;
-  const cost = (g.op === 'x' || g.op === '/' ? 6 : 1.5) * unit();
+  const cost = (g.op === 'x' || g.op === '/' || g.op === 'p' ? 6 : 1.5) * unit();
   while (g.acc >= cost) {
     g.acc -= cost;
-    if (g.op === '+') g.v = Math.min(99, g.v + 1);
+    if (g.op === 'p') g.v = Math.min(3, g.v + 1);
+    else if (g.op === '+') g.v = Math.min(99, g.v + 1);
     else if (g.op === '-') { g.v--; if (g.v <= 0) { g.op = '+'; g.v = 0; } }
     else if (g.op === 'x') g.v = Math.min(5, g.v + 1);
     else { g.v--; if (g.v <= 1) { g.op = 'x'; g.v = 1; } }
@@ -594,7 +601,6 @@ function shootGate(g, dmg) {
 function hitMob(m, dmg, noKb) {
   m.cur -= dmg;
   m.flash = 0.1;
-  if (!noKb) m.y -= 0.6;                                  // knockback
   if (m.cur <= 0) {
     m.c--; m.cur = m.hu; score += 10;
     const o = OFF[Math.min(m.c, MAXF - 1)];
@@ -709,7 +715,7 @@ function update(dt) {
     const fight = boss && !boss.dying && boss.y >= 36;
     let want = H - 60;
     if (fight) {
-      const lo = Math.min(H - 34, boss.y + BOSS_S + rad(N) + 18), hi = H - 34;
+      const lo = Math.min(H - 34, boss.y + BOSS_S + Math.min(rad(N), 26) + 18), hi = H - 34;
       if (keyDirY) ty = syv + keyDirY * 40;
       want = ty === null ? clamp(syv, lo, hi) : clamp(ty, lo, hi);
       if (syv < lo) syv = lo;                   // the boss walking down pushes the crowd back
@@ -880,7 +886,7 @@ function update(dt) {
 
   // jokes: crowd, cannons, biker helpers
   const w = WEAP[weapon];
-  const r0 = Math.min(14, 3 + N * 0.4), dmg = N * T.dpsPer / r0 * w.dmg * jokeMult();
+  const r0 = Math.min(14 * (1 + 0.5 * gunLv), (3 + N * 0.4) * (1 + 0.5 * gunLv)), dmg = N * T.dpsPer / r0 * w.dmg * jokeMult();
   beamTop = -1;
   if (w.beam) {
     // spotlight: burns the first thing straight above the crowd
@@ -898,13 +904,13 @@ function update(dt) {
     while (fireAcc >= 1) {
       fireAcc -= 1;
       if (bullets.length >= 120) continue;
-      const o = OFF[ri(0, Math.min(N, MAXF) - 1)], x = sx + o.x, y = sy + o.y - 4;
+      const o = OFF[ri(0, Math.min(N, MAXF) - 1)], x = sx + o.x, y = sy + o.y - 8;
       if (w.spread) for (const vx of [-45, 0, 45]) bullets.push(mkBullet(x, y, vx, dmg, 1, false, w.col));
       else if (w.fan) for (let i = 0; i < w.fan; i++) {
         const b = mkBullet(x, y, (i - (w.fan - 1) / 2) * 30, dmg, w.pierce, false, w.col); b.kind = w.kind; b.speed = w.speed;
         bullets.push(b);
       } else {
-        const b = mkBullet(x, y, 0, dmg, w.pierce, weapon === 'roast' || w.kind === 'blast', w.col);
+        const b = mkBullet(x, y, 0, dmg, w.pierce, weapon === 'roast' || w.kind === 'blast' || gunLv >= 2, w.col);
         b.kind = w.kind; b.speed = w.speed; b.age = 0;
         bullets.push(b);
       }
@@ -1016,7 +1022,7 @@ function update(dt) {
       mobs = []; tomatoes = [];
       return;
     }
-    if (boss.y + BOSS_S >= sy - rS) {
+    if (boss.y + BOSS_S >= sy - Math.min(rS, 26)) {   // the front row, not the edge of the big blob
       const n = bossName().toLowerCase();
       return loseHeart(n.charAt(0).toUpperCase() + n.slice(1) + ' says the list is closed.');
     }
@@ -1043,12 +1049,12 @@ function update(dt) {
 // ---------- drawing ----------
 // lean: -1..1 shifts the back rows sideways; white: sprite for the front figure (hit flash)
 function drawCrowd(cx, cy, n, a, b, lean, white) {
-  const k = Math.min(n, MAXF), fr = (t * 8 | 0) & 1, ln = (lean || 0) * 0.35;
+  const k = Math.min(n, MAXF), fr = (t * 3 | 0) & 1, ln = (lean || 0) * 0.12;
   for (const i of SORTED) {
     if (i >= k) continue;
     const o = OFF[i];
     const spr = white && i === k - 1 ? white : ((fr + i) & 1) ? a : b;
-    ctx.drawImage(spr, Math.round(cx + o.x - 2 - o.y * ln), Math.round(cy + o.y - 3));
+    ctx.drawImage(spr, Math.round(cx + o.x - 3 - o.y * ln), Math.round(cy + o.y - spr.height + 5));
   }
 }
 
@@ -1056,10 +1062,10 @@ function drawGate(g) {
   g.pieces.forEach((gt, i) => {
     const x0 = gt.x0, x1 = gt.x1;
     const good = isGood(gt);
-    const col = gt.flash > 0 ? '#ffffff' : good ? '#1fbf5f' : '#ff4d4d';
+    const col = gt.flash > 0 ? '#ffffff' : gt.op === 'p' ? '#3fd0ff' : good ? '#1fbf5f' : '#ff4d4d';
     const y = Math.round(g.y), w = x1 - x0 - 2;
     ctx.globalAlpha = g.used && g.pick !== i ? 0.25 : 1;
-    ctx.fillStyle = good ? '#05180b' : '#1c0606';
+    ctx.fillStyle = gt.op === 'p' ? '#061420' : good ? '#05180b' : '#1c0606';
     ctx.fillRect(x0 + 1, y, w, 14);
     ctx.fillStyle = col;
     if (gt.shoot) { // dashed border = shoot me to improve
@@ -1078,7 +1084,7 @@ function drawGate(g) {
       else for (let i = 0; i < 7; i++) { ctx.fillRect(mx - 4 + i, my + i, 2, 2); ctx.fillRect(mx + 2 - i, my + i, 2, 2); }
       ctx.globalAlpha = 1;
     }
-    drawText(gt.op + gt.v, (x0 + x1) / 2, y + 2, 2, col);
+    drawText(gateLabel(gt), (x0 + x1) / 2, y + 2, 2, col);
     ctx.globalAlpha = 1;
   });
 }
@@ -1242,6 +1248,7 @@ function drawScene() {
       ctx.fillStyle = '#ff4d4d'; ctx.fillRect(x0 + bw - 2, y - 2, 3, 8);    // the boss waits at the end
     }
   }
+  if (gunLv > 0) drawTextS('POW ' + gunLv, ROAD_L + 16, H - 19, 1, '#3fd0ff');
   for (const c of cannons) ctx.drawImage(MICSTAND, Math.round(c.x - 2), Math.round(c.y - 6));
   if (beamTop >= 0) {                             // spotlight beam
     ctx.globalAlpha = 0.35 + ((t * 10 | 0) & 1) * 0.15;
@@ -1255,7 +1262,7 @@ function drawScene() {
     ctx.globalAlpha = Math.min(1, f.life / 0.4);
     ctx.translate(Math.round(f.x), Math.round(f.y));
     ctx.rotate(Math.round(f.a / (Math.PI / 4)) * (Math.PI / 4));
-    ctx.drawImage(f.spr, -2, -3);
+    ctx.drawImage(f.spr, -(f.spr.width >> 1), -(f.spr.height >> 1));
     ctx.restore();
   }
   for (const h of helpers) ctx.drawImage(BIKER, Math.round(h.x - 4), sy - 6);
@@ -1395,7 +1402,7 @@ function banner(txt) {
 
 function startLevel(lv, newRun) {
   level = lv;
-  if (newRun) { score = 0; hearts = dailyRun ? 1 : T.hearts + ups.heart; }
+  if (newRun) { gunLv = 0; score = 0; hearts = dailyRun ? 1 : T.hearts + ups.heart; }
   // after a lost heart you keep half of the level's biggest crowd, not back to 5
   N = Math.max(startCrew(lv), keepN); keepN = 0; peakN = N; bossN = 0; stairs = null;
   sx = tx = MID; syv = H - 60; ty = null; keyDirY = 0; dist = 0; t = 0; levelStartAt = performance.now();
