@@ -31,17 +31,18 @@
   <h1>SUSHI<br>PIER</h1>
   <p>Drag to walk the boss.<br>Stand on a gold spot to buy it.<br><br>1 &nbsp;Hire the crew<br>2 &nbsp;Robots<br>3 &nbsp;The world</p>
   <button class="b" id="btnPlay">OPEN THE PIER</button>
-  <button class="b alt" id="btnReset">START OVER</button>
   <a class="b alt" href="../../index.html">ARCADE</a>
   <div class="hst">TOTAL EARNED</div>
   <table class="hs" id="hsMenu"></table>
+  <!-- wipes the save: at the bottom, far from PLAY, and it has to be held -->
+  <button class="b alt" id="btnReset" data-hold="1" style="margin-top:44px">HOLD TO START OVER</button>
 </div>
 
 <div class="ov" id="pause">
   <h2>PAUSED</h2>
   <p>The fish can wait.</p>
   <button class="b" id="btnResume">RESUME</button>
-  <button class="b alt" id="btnQuit">QUIT TO MENU</button>
+  <button class="b alt" id="btnQuit" data-hold="1" style="margin-top:44px">HOLD TO QUIT</button>
 </div>
 
 <script src="../../shared/pixel.js"></script>
@@ -236,6 +237,7 @@ let floats = [], sparks = [], cityT = [], coins = [], shownMoney = null, canBuy 
 let boss = { x: 0, y: 0, face: 1, padKey: null, pay: 0, used: null, walk: 0 };
 let cam = { x: 0, y: 0 };
 let joy = null;          // { ox, oy, dx, dy } while a finger is down
+let startT = 0, dragT = 0;   // when the game started / the last drag began: the II button ignores taps right after
 const keys = {};
 
 function resetRuntime() {
@@ -788,6 +790,7 @@ function start() {
   checkLevel();                                            // an old save may already have the whole crew
   while (S.quest < QUESTS.length && QUESTS[S.quest].done()) S.quest++;   // goals an older save already did: no bonus
   setState('play');
+  startT = performance.now();
   if (away > 60) {
     const got = chainRate() * away * T.offlineRate;
     if (got >= 1) { S.money += got; S.total += got; setTimeout(() => PX.banner('AWAY: +' + money(got)), 300); }
@@ -818,6 +821,7 @@ PX.setup({
 // ---------- input: press and drag anywhere to walk the boss ----------
 window.addEventListener('pointerdown', e => {
   if (state !== 'play' || (e.target.closest && e.target.closest('button'))) return;
+  dragT = performance.now();
   const p = PX.toCanvas(e);
   joy = { id: e.pointerId, ox: p.x, oy: p.y, dx: 0, dy: 0 };
 });
@@ -837,7 +841,11 @@ window.addEventListener('keydown', e => {
 PX.onHidden(() => { if (state === 'play') { persist(); setState('pause'); } });
 window.addEventListener('pagehide', () => { if (state === 'play' || state === 'pause') persist(); });
 
-$('pauseBtn').onclick = () => { if (state === 'play') setState('pause'); };
+$('pauseBtn').onclick = () => {
+  const now = performance.now();
+  if (now - startT < 1000 || now - dragT < 300) return;    // a stray tap while starting or walking is not a pause
+  if (state === 'play') setState('pause');
+};
 $('btnPlay').onclick = start;
 $('btnResume').onclick = () => setState('play');
 $('btnQuit').onclick = showMenu;

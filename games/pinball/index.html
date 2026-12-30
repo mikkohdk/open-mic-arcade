@@ -9,6 +9,11 @@
 <link rel="icon" href="../../icon-180.png">
 <title>Comedy Club Pinball</title>
 <link rel="stylesheet" href="../../shared/arcade.css">
+<style>
+/* the retry button breathes so "one more game" is the obvious next tap */
+@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
+.pulse{animation:pulse 1s ease-in-out infinite}
+</style>
 </head>
 <body>
 <div id="wrap"><canvas id="c" width="180" height="320"></canvas></div>
@@ -35,7 +40,7 @@
   <h2>PAUSED</h2>
   <p>The ball is having a smoke break.</p>
   <button class="b" id="btnResume">RESUME</button>
-  <button class="b alt" id="btnQuit">QUIT TO MENU</button>
+  <button class="b alt" id="btnQuit" data-hold="1" style="margin-top:44px">HOLD TO QUIT</button>
 </div>
 
 <div class="ov" id="over">
@@ -44,7 +49,7 @@
   <div class="big" id="overScore"></div>
   <div class="hst">HIGH SCORES</div>
   <table class="hs" id="hsOver"></table>
-  <button class="b" id="btnRetry">PLAY AGAIN</button>
+  <button class="b pulse" id="btnRetry">PLAY AGAIN</button>
   <a class="b alt" href="../../index.html">ARCADE</a>
 </div>
 
@@ -134,11 +139,13 @@ let state = 'menu', score = 0, ballNo = 1, mult = 1, t = 0;
 let flipped = false, ball = null, extras = [], held = 0, saveT = 0, inLane = true, gate = false, wallReset = 0, greenCD = 0;
 const keys = { l: false, r: false };
 const touches = new Map();
+let ballAt = 0, tapAt = -1e9;    // wall-clock times that guard the II button against stray taps
 
 function newBall() {
   ball = { x: (LANE_X0 + LANE_X1) / 2, y: PX.H - 14, vx: 0, vy: 0 };
   ball.lg = [ball.x, ball.y];
   inLane = true; held = 0; gate = false;
+  ballAt = performance.now();
 }
 function start() {
   flipped = false;
@@ -427,6 +434,7 @@ PX.setup({
 // ---------- input: hold left/right half to flip, tap to launch ----------
 window.addEventListener('pointerdown', e => {
   if (state !== 'play' || (e.target.closest && e.target.closest('button'))) return;
+  tapAt = performance.now();
   const side = PX.toCanvas(e).x < W / 2 ? -1 : 1;
   touches.set(e.pointerId, side);
   if (!inLane) flipped = true;
@@ -447,7 +455,11 @@ window.addEventListener('keyup', e => {
 });
 PX.onHidden(() => { touches.clear(); keys.l = keys.r = false; if (state === 'play') setState('pause'); });
 
-$('pauseBtn').onclick = () => { if (state === 'play') setState('pause'); };
+$('pauseBtn').onclick = () => {
+  // every tap on the table is a flip or a launch, so a II tap right after one (or right as a ball starts) is a slip
+  const now = performance.now();
+  if (state === 'play' && now - ballAt >= 1000 && now - tapAt >= 300) setState('pause');
+};
 $('btnPlay').onclick = start;
 $('btnRetry').onclick = start;
 $('btnResume').onclick = () => setState('play');

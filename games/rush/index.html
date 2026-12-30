@@ -22,7 +22,25 @@
   #hud{background:linear-gradient(#000 70%,rgba(0,0,0,0));padding-bottom:10px}   /* the playfield fades in under the HUD */
   #hud span{color:#777} #hud b{color:#ffd23f}
   #hHearts{color:#ff4d4d;font-style:normal;letter-spacing:2px}
-  #hWeap{color:#3fd0ff;font-size:13px;margin-top:3px;min-height:15px}
+  #hWeap{color:#3fd0ff;font-size:18px;margin-top:4px;min-height:22px;display:flex;align-items:center;gap:6px}
+  #hWeap img{width:21px;height:18px;image-rendering:pixelated}
+  #hWeap .bar{display:inline-block;height:8px;width:70px;background:#222;position:relative}
+  #hWeap .bar i{position:absolute;left:0;top:0;bottom:0;background:currentColor}
+  .coins{color:#ffd23f;font-size:16px;letter-spacing:1px}
+  .stars{font-size:28px;letter-spacing:6px;color:#ffd23f}
+  .stars s{color:#444;text-decoration:none}
+  .row{display:flex;gap:10px}
+  .row .b{min-width:110px}
+  #snd{position:fixed;right:12px;top:calc(env(safe-area-inset-top) + 10px);min-width:0;width:auto;padding:10px 12px;font-size:14px}
+  .shop{width:300px;max-height:54vh;overflow:auto;display:flex;flex-direction:column;gap:8px}
+  .item{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#151515;border:2px solid #333;padding:8px 10px;text-align:left}
+  .item .nm{color:#ddd;font-size:14px} .item .lv{color:#777;font-size:12px}
+  .item button{font:inherit;font-size:14px;background:#ffd23f;color:#000;border:0;padding:8px 10px;min-width:74px}
+  .item button:disabled{background:#333;color:#777}
+  .item.on{border-color:#ffd23f}
+  .sw{display:inline-block;width:14px;height:14px;vertical-align:middle;margin-right:6px;border:1px solid #000}
+  @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
+  .pulse{animation:pulse 1s ease-in-out infinite}
   #pauseBtn{pointer-events:auto;font:inherit;font-size:22px;color:#ddd;background:#1a1a1a;border:2px solid #555;border-radius:8px;
     width:56px;height:52px;padding:0}
   .ov{position:fixed;inset:0;display:none;flex-direction:column;align-items:center;justify-content:center;
@@ -53,7 +71,7 @@
 <div id="hud">
   <div>
     <div><span>LV</span> <b id="hLvl">1</b> &nbsp;<span>SCORE</span> <b id="hScore">0</b> &nbsp;<i id="hHearts"></i></div>
-    <div id="hWeap"></div>
+    <div id="hWeap"><img id="hWeapIco" alt="" style="display:none"><span id="hWeapTxt"></span><span class="bar" id="hWeapBar" style="display:none"><i id="hWeapFill"></i></span></div>
   </div>
   <button id="pauseBtn" aria-label="Pause">II</button>
 </div>
@@ -61,12 +79,22 @@
 
 <div class="ov on" id="menu">
   <h1>OPEN MIC<br>SIGNUP SHEET<br>RUSH</h1>
-  <p>Tap where your comedians should go. Pick green gates, shoot the dashed ones to improve them, break crates, grab power-ups and flyers. Don't bump into prams.</p>
-  <button class="b" id="btnCont">CONTINUE: LEVEL 2</button>
+  <p>Tap where your comedians should go. Pick green gates, shoot the dashed ones to improve them. Dodge where the red rings show a tomato will land.</p>
+  <div class="coins" id="menuCoins"></div>
+  <button class="b pulse" id="btnCont">CONTINUE: LEVEL 2</button>
   <button class="b alt" id="btnNew">NEW RUN (LEVEL 1)</button>
+  <div class="row"><button class="b alt" id="btnShop">SHOP</button><button class="b alt" id="btnDaily">DAILY</button></div>
   <a class="b alt" href="../../index.html">ARCADE</a>
   <div class="hst">HIGH SCORES</div>
   <table class="hs" id="hsMenu"></table>
+  <button class="b alt" id="snd">SOUND OFF</button>
+</div>
+
+<div class="ov" id="shop">
+  <h2>STAGE SHOP</h2>
+  <div class="coins" id="shopCoins"></div>
+  <div class="shop" id="shopList"></div>
+  <button class="b" id="btnShopBack">BACK</button>
 </div>
 
 <div class="ov" id="pause">
@@ -74,7 +102,7 @@
   <p>Intermission. Grab a drink.</p>
   <button class="b" id="btnResume">RESUME</button>
   <button class="b alt" id="btnRestart">RESTART LEVEL</button>
-  <button class="b alt" id="btnQuit">QUIT TO MENU</button>
+  <button class="b alt" id="btnQuit" data-hold="1" style="margin-top:44px">HOLD TO QUIT</button>
 </div>
 
 <div class="ov" id="lost">
@@ -87,9 +115,11 @@
 
 <div class="ov" id="clear">
   <h2 id="clearTitle">LEVEL CLEARED</h2>
+  <div class="stars" id="clearStars"></div>
   <p id="clearMsg"></p>
   <div class="big" id="clearScore"></div>
-  <button class="b" id="btnNext">NEXT LEVEL</button>
+  <div class="coins" id="clearCoins"></div>
+  <button class="b pulse" id="btnNext">NEXT LEVEL</button>
   <button class="b alt" id="btnClearMenu">END RUN</button>
 </div>
 
@@ -97,9 +127,10 @@
   <h2 style="color:#ff4d4d">BOOED OFF</h2>
   <p id="overMsg"></p>
   <div class="big" id="overScore"></div>
+  <div class="coins" id="overCoins"></div>
   <div class="hst">HIGH SCORES</div>
   <table class="hs" id="hsOver"></table>
-  <button class="b" id="btnRetry">TRY AGAIN</button>
+  <button class="b pulse" id="btnRetry">TRY AGAIN</button>
   <button class="b alt" id="btnOverMenu">MENU</button>
   <a class="b alt" href="../../index.html">ARCADE</a>
 </div>
@@ -120,12 +151,16 @@ const T = {
   mobExtra: 16,       // hecklers walk toward you this much faster than the road
   dpsPer: 0.9,        // damage per second per comedian
   bulletSpeed: 220,
-  maxN: 999,
+  maxN: 9999,
   hecklerHp: 2.5,     // hit points of one heckler on level 1 (one joke hits one heckler only)
   hpGrowth: 1.3,      // heckler/crate toughness multiplier per level
-  bossHp: 700,        // boss hit points on level 1
+  // boss HP follows the crowd you bring: it would take this many seconds of perfect aim to win
+  // (real fights run ~2x longer: the boss sways and tomatoes thin the crowd). A fixed HP melted big crowds and walled small ones.
+  bossSecs: 6, bossSecsPer: 2, bossSecsMax: 16,
+  bossHpMin: 60,      // per level, for tiny crowds
+  tomatoFly: 1.0,     // seconds a tomato is in the air; the red ring shows where it lands
   pushPower: 190,     // how hard a crate shoves the crowd sideways
-  bossGrowth: 1.8,    // boss HP multiplier per level (1.45: the boss melted in seconds from level 2)
+  keepOnRetry: 0.5,   // after a lost heart the level restarts with this share of the level's biggest crowd
   weaponTime: 15,     // seconds a joke-type power-up lasts
   cannonTime: 10,
   helperTime: 12,
@@ -173,18 +208,26 @@ function fit() {
 // ---------- pixel sprites (drawn once into tiny offscreen canvases) ----------
 const PAL = { h:'#ffd23f', f:'#f2c08a', s:'#3fd0ff', l:'#5a6cff', r:'#ff4d4d', d:'#8a2a2a', g:'#777',
               k:'#333', p:'#9b4dff', w:'#ffffff', n:'#3c3', m:'#aaa', b:'#a0622d', o:'#ff9f1c', e:'#2e8b57' };
-function sprite(rows, only) {   // only = paint every pixel this colour (white hit-flash versions)
+function sprite(rows, only, pal) {   // only = paint every pixel this colour (white hit-flash versions)
   const c = document.createElement('canvas');
   c.width = rows[0].length; c.height = rows.length;
   const x = c.getContext('2d');
   rows.forEach((row, y) => [...row].forEach((ch, i) => {
-    if (ch !== '.') { x.fillStyle = only || PAL[ch]; x.fillRect(i, y, 1, 1); }
+    if (ch !== '.') { x.fillStyle = only || (pal && pal[ch]) || PAL[ch]; x.fillRect(i, y, 1, 1); }
   }));
   return c;
 }
 const HEK_ROWS = ['.ggg.', '.fff.', 'rrrrr', 'frrrf', '.rrr.', '.d.d.', '.d..d'];
-const COM_A = sprite(['.hhh.', '.fff.', 'sssss', 'fsssf', '.sss.', '.l.l.', '.l..l']);
-const COM_B = sprite(['.hhh.', '.fff.', 'sssss', 'fsssf', '.sss.', '.l.l.', 'l..l.']);
+// the crew's look comes from the shop (shirt colour and hat); rebuilt when it changes
+const SHIRTS = [['BLUE', '#3fd0ff', 0], ['GREEN', '#3c3', 40], ['ORANGE', '#ff9f1c', 40], ['PINK', '#ff6fd8', 60], ['WHITE', '#eeeeee', 60]];
+const HATS = [['HAIR', null, 0], ['CAP', ['.www.', 'wwwww'], 50], ['BEANIE', ['.rrr.', 'rrrrr'], 50], ['TOP HAT', ['.mmm.', '.mmm.', 'mmmmm'], 90], ['CROWN', ['h.h.h', 'hhhhh'], 150]];
+let COM_A, COM_B;
+function buildCrew(shirt, hat) {
+  const pal = { s: SHIRTS[shirt][1] };
+  const top = HATS[hat][1] ? [...HATS[hat][1], '.fff.'] : ['.hhh.', '.fff.'];
+  COM_A = sprite([...top, 'sssss', 'fsssf', '.sss.', '.l.l.', '.l..l'], null, pal);
+  COM_B = sprite([...top, 'sssss', 'fsssf', '.sss.', '.l.l.', 'l..l.'], null, pal);
+}
 const HEK_A = sprite(HEK_ROWS);
 const HEK_B = sprite(['fggg.', 'ffff.', 'rrrrr', '.rrrf', '.rrr.', '.d.d.', 'd..d.']);
 const HEK_W = sprite(HEK_ROWS, '#ffffff');
@@ -204,7 +247,17 @@ const BOSS_ROWS = [
   '...ppp...ppp...',
   '...ppp...ppp...',
   '...ggg...ggg...'];
-const BOSS = sprite(BOSS_ROWS), BOSS_W = sprite(BOSS_ROWS, '#ffffff');
+const BOSS_W = sprite(BOSS_ROWS, '#ffffff');
+// a stage every 5 levels: its own road colours, side props and boss suit
+const THEMES = [
+  { name: 'THE BASEMENT CLUB', edge: '#3a1a1a', dash: '#221010', prop: '#7a2a2a', glow: '#ff4d4d', suit: '#9b4dff' },
+  { name: 'THE COMEDY CELLAR', edge: '#3a2c18', dash: '#221a0e', prop: '#8a5a2a', glow: '#ff9f1c', suit: '#2e8b57' },
+  { name: 'THE THEATRE',       edge: '#32183a', dash: '#1e0e22', prop: '#8a6a1a', glow: '#ffd23f', suit: '#c03050' },
+  { name: 'THE TV STUDIO',     edge: '#18283a', dash: '#0e1822', prop: '#2a5a8a', glow: '#3fd0ff', suit: '#e0e0e0' },
+];
+const BOSSES = THEMES.map(th => sprite(BOSS_ROWS, null, { p: th.suit }));
+const BOSS_S = 45, BOSS_HW = 21;   // boss drawn 3x: 45 px, the biggest thing on the road
+const theme = () => THEMES[Math.floor((level - 1) / 5) % THEMES.length];
 const TOMATO = sprite(['.n.', 'rrr', '.r.']);
 const FLYER = sprite(['wwwww', 'wkkkw', 'wwwww', 'wkkww']);
 const DAD_A = sprite(['.bbb.', '.fff.', 'eeeee', 'feeef', '.eee.', '.l.l.', '.l.l.', 'll.ll']);
@@ -274,24 +327,46 @@ function drawText(str, cx, y, sc, col) {
 }
 function drawTextS(str, cx, y, sc, col) { drawText(str, cx + 1, y + 1, sc, '#000'); drawText(str, cx, y, sc, col); }
 
-// crowd formation: sunflower spiral, max 60 figures drawn
+// crowd formation: a packed sunflower blob, up to MAXF figures drawn, so a big crowd looks big
+const MAXF = 200;
 const OFF = [];
-for (let i = 0; i < 60; i++) {
-  const r = 3.2 * Math.sqrt(i), a = i * 2.39996;
+for (let i = 0; i < MAXF; i++) {
+  const r = 2.3 * Math.sqrt(i), a = i * 2.39996;
   OFF.push({ x: r * Math.cos(a), y: r * Math.sin(a) * 0.75 });
 }
 const SORTED = OFF.map((_, i) => i).sort((a, b) => OFF[a].y - OFF[b].y);
-const rad = n => 3.2 * Math.sqrt(Math.min(Math.max(n, 1), 60)) + 3;
+const rad = n => 2.3 * Math.sqrt(Math.min(Math.max(n, 1), MAXF)) + 3;
+const SPEAKER = sprite(['kkkkkkkkk', 'kmmmkmmmk', 'km.mkm.mk', 'kmmmkmmmk', 'kkkkkkkkk', '.m.....m.']);
 
 // ---------- helpers & storage ----------
 const rnd = (a, b) => a + Math.random() * (b - a);
 const ri = (a, b) => Math.floor(rnd(a, b + 1));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+// level building draws from gR, which the daily level seeds, so everyone's daily level is the same
+let gR = Math.random;
+const grnd = (a, b) => a + gR() * (b - a), gri = (a, b) => Math.floor(grnd(a, b + 1)), gpick = arr => arr[Math.floor(gR() * arr.length)];
 function load(k, d) { try { const v = localStorage.getItem(k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } }
 function save(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 let unlocked = load('omssr.unlocked', 1);
 let highs = load('omssr.hs', []);
+// between-run progress: coins buy upgrades and looks; stars per level; daily level best
+let coins = load('omssr.coins', 0);
+let ups = Object.assign({ crew: 0, jokes: 0, heart: 0, power: 0, shirt: 0, hat: 0, own: ['s0', 'h0'] }, load('omssr.ups', {}));
+let stars = load('omssr.stars', {});
+let daily = load('omssr.daily', { day: '', best: 0 });
+let soundOn = load('omssr.sound', false);
+const UPS = [
+  { k: 'crew',  name: 'BIGGER CREW',      what: '+2 comedians at the start', max: 10, base: 20 },
+  { k: 'jokes', name: 'SHARPER JOKES',    what: '+10% joke damage',          max: 10, base: 25 },
+  { k: 'power', name: 'LONGER POWER-UPS', what: '+2 s per power-up',         max: 5,  base: 20 },
+  { k: 'heart', name: 'EXTRA HEART',      what: '+1 heart per run',          max: 2,  base: 150 },
+];
+const upCost = u => u.base * (ups[u.k] + 1) * (ups[u.k] + 2) / 2;
+const jokeMult = () => 1 + 0.1 * ups.jokes;
+const startCrew = lv => T.startSquad + T.startPerLevel * (lv - 1) + 2 * ups.crew;
+function saveUps() { save('omssr.ups', ups); save('omssr.coins', coins); }
+buildCrew(ups.shirt, ups.hat);
 
 // ---------- game state ----------
 let level = 1, score = 0, hearts = T.hearts, N = 5, sx = MID, tx = MID, dist = 0, roadOff = 0, t = 0;
@@ -301,11 +376,14 @@ let mines = [], rings = [];
 let events = [], evi = 0, gates = [], mobs = [], bullets = [], tomatoes = [], parts = [], pops = [], fallers = [];
 let things = [], cannons = [], helpers = [], boss = null, crossing = null;
 let keyDir = 0, pointerDown = false;
+let bossN = 0, peakN = 0, keepN = 0, propOff = 0, stairs = null, dailyRun = false, levelStartAt = 0, lastTapAt = 0;
 const squadY = () => H - 60;
 const unit = () => Math.pow(T.hpGrowth, level - 1);
 const bossName = () => BOSS_NAMES[(level - 1) % BOSS_NAMES.length];
 
 const CAUSE = {
+  swing: 'A swinging mic stand cleared the stage.',
+  speaker: 'Flattened by a rolling speaker.',
   gate: 'A bad gate. Your whole crew got stage fright.',
   mob: 'The hecklers took the last spot on the sheet.',
   tomato: 'Tomatoed off the stage.',
@@ -318,11 +396,13 @@ function hurt(k, cause) {
   N -= k; lastCause = CAUSE[cause]; pulse = 0.3;
   const sy = squadY();
   for (let i = 0; i < Math.min(k, 8); i++) {             // lost comedians tumble out of the crowd
-    const o = OFF[Math.max(0, Math.min(N + i, 59))];
+    const o = OFF[Math.max(0, Math.min(N + i, MAXF - 1))];
     fall(COM_A, sx + o.x, sy + o.y, rnd(-30, 30), rnd(20, 50));
   }
-  if (k > 0) { pop('-' + k, sx, sy - rad(N) - 20, '#ff4d4d'); kick(Math.min(4, 1 + k / 4), 30); }
+  if (k > 0) { pop('-' + k, sx + (sx < MID ? 30 : -30), sy - rad(N) - 6, '#ff4d4d'); kick(Math.min(4, 1 + k / 4), 30); }
 }
+// the boss flashes white for a moment at most every 0.3 s; before, every joke kept him white the whole fight
+function bossHit(d) { if (boss.hitCD <= 0) { boss.hit = d; boss.hitCD = 0.3; } }
 
 // ---------- juice: pop text, tumbling bodies, shake, vibration ----------
 function pop(txt, x, y, col) {
@@ -340,46 +420,48 @@ function kick(px, ms) {
 
 // ---------- level generation ----------
 function goodGate(lv) {
-  const r = Math.random();
-  // a big crowd mostly gets + gates: multipliers took the crowd to the 999 cap in level 2 and the gates stopped mattering
-  const big = N > 150;
-  if (big) return { op: '+', v: ri(3, 7) + lv * 2 + ri(10, 30) };
-  if (r < 0.6) return { op: '+', v: ri(3, 7) + lv * 2 };
+  const r = gR();
+  // a big crowd gets gates sized to it, so the numbers still matter (the boss grows with the crowd too)
+  if (N > 150) return r < 0.7 ? { op: '+', v: Math.min(99, Math.round(N * grnd(0.04, 0.09))) + gri(5, 15) } : { op: 'x', v: 2 };
+  if (r < 0.6) return { op: '+', v: gri(3, 7) + lv * 2 };
   if (r < 0.92) return { op: 'x', v: 2 };
   return { op: 'x', v: 3 };
 }
 function badGate(lv) {
-  const r = Math.random();
-  if (r < 0.6) return { op: '-', v: ri(2, 6) + lv * 2 };
+  const r = gR();
+  // level 1 starts with 5: one red gate there may not take the whole crew
+  if (lv === 1) return r < 0.75 ? { op: '-', v: gri(2, 4) } : { op: '/', v: 2 };
+  if (N > 150 && r < 0.6) return { op: '-', v: Math.min(99, Math.round(N * grnd(0.04, 0.08)) + gri(5, 15)) };
+  if (r < 0.6) return { op: '-', v: gri(2, 6) + lv * 2 };
   if (r < 0.9) return { op: '/', v: 2 };
   return { op: '/', v: 3 };
 }
 const isGood = g => g.op === '+' || g.op === 'x';
 function piece(x0, x1, g) {
   // from level 2, some gates are "shoot to improve" (dashed border)
-  return { x0, x1, op: g.op, v: g.v, shoot: level >= 2 && Math.random() < 0.35, acc: 0, flash: 0 };
+  return { x0, x1, op: g.op, v: g.v, shoot: level >= 2 && gR() < 0.35, acc: 0, flash: 0 };
 }
 function pairGates(lv, seg) {
-  const r = Math.random();
+  const r = gR();
   const bothGood = Math.max(0.08, 0.28 - 0.02 * lv);
   const bothBad = lv >= 3 ? Math.min(0.25, 0.04 * lv) : 0;
   let a, b;
   if (seg < 2 || r < 1 - bothGood - bothBad) { a = goodGate(lv); b = badGate(lv); }
   else if (r < 1 - bothBad) { a = goodGate(lv); b = goodGate(lv); }
   else { a = badGate(lv); b = badGate(lv); }
-  return Math.random() < 0.5 ? [a, b] : [b, a];
+  return gR() < 0.5 ? [a, b] : [b, a];
 }
 // Returns one or two rows of gate pieces. Gaps between pieces are open road (no change).
 function gateRows(lv, seg) {
   const opts = [['pair', 4], ['single', 2], ['gap', 2], ['triple', lv >= 2 ? 2 : 0], ['stack', lv >= 3 ? 2 : 0]];
-  let r = Math.random() * opts.reduce((a, o) => a + o[1], 0), kind = 'pair';
+  let r = gR() * opts.reduce((a, o) => a + o[1], 0), kind = 'pair';
   for (const [k, w] of opts) { if (r < w) { kind = k; break; } r -= w; }
   if (kind === 'single') {
-    const w = ri(56, 76), x0 = ri(ROAD_L, ROAD_R - w);
-    return [[piece(x0, x0 + w, Math.random() < 0.6 ? goodGate(lv) : badGate(lv))]];
+    const w = gri(56, 76), x0 = gri(ROAD_L, ROAD_R - w);
+    return [[piece(x0, x0 + w, gR() < 0.6 ? goodGate(lv) : badGate(lv))]];
   }
   if (kind === 'triple') {
-    const gs = [goodGate(lv), badGate(lv), Math.random() < 0.5 ? goodGate(lv) : badGate(lv)].sort(() => Math.random() - 0.5);
+    const gs = [goodGate(lv), badGate(lv), gR() < 0.5 ? goodGate(lv) : badGate(lv)].sort(() => gR() - 0.5);
     const w = (ROAD_R - ROAD_L) / 3;
     return [gs.map((g, i) => piece(Math.round(ROAD_L + i * w), Math.round(ROAD_L + (i + 1) * w), g))];
   }
@@ -395,8 +477,8 @@ function gateRows(lv, seg) {
 function genLevel(lv) {
   events = []; evi = 0;
   let d = 40;
-  const segs = Math.min(14, 5 + lv);
-  const crossSeg = lv >= 2 ? ri(2, segs - 2) : -1;
+  const segs = Math.min(10, 5 + Math.floor(lv / 2));   // short levels: quick run, quick boss, next
+  const crossSeg = lv >= 2 ? gri(2, segs - 2) : -1;
   for (let s = 0; s < segs; s++) {
     events.push({ d, type: 'gate', s });
     events.push({ d: d + 50, type: 'extra', s });
@@ -416,29 +498,36 @@ function spawnMob(x, y, c, s, home) {
 function spawnExtra(s) {
   const lv = level;
   const opts = [['flyer', 3], ['pick', s >= 1 ? 3.2 : 1.5], ['barrier', lv >= 2 ? 3 : (s >= 3 ? 1 : 0)],
-                ['dad', lv >= 2 ? 1.2 : 0], ['dog', lv >= 3 ? 1.2 : 0], ['biker', lv >= 3 ? 0.8 : 0], ['none', 1.5]];
-  let r = Math.random() * opts.reduce((a, o) => a + o[1], 0), k = 'none';
+                ['dad', lv >= 2 ? 1.2 : 0], ['dog', lv >= 3 ? 1.2 : 0], ['biker', lv >= 3 ? 0.8 : 0],
+                ['swing', lv >= 2 ? 1.3 : (s >= 2 ? 0.8 : 0)], ['speaker', lv >= 2 ? 1.1 : 0], ['none', 1.5]];
+  let r = gR() * opts.reduce((a, o) => a + o[1], 0), k = 'none';
   for (const [name, w] of opts) { if (r < w) { k = name; break; } r -= w; }
   if (k === 'flyer') {
-    const n = ri(3, 5), x0 = rnd(30, 150);
+    const n = gri(3, 5), x0 = grnd(30, 150);
     for (let i = 0; i < n; i++)
-      things.push({ type: 'flyer', x: clamp(x0 + rnd(-25, 25), ROAD_L + 4, ROAD_R - 4), y: -10 - i * 12, ph: rnd(0, 6) });
+      things.push({ type: 'flyer', x: clamp(x0 + grnd(-25, 25), ROAD_L + 4, ROAD_R - 4), y: -10 - i * 12, ph: grnd(0, 6) });
   } else if (k === 'pick') {
-    const r2 = Math.random();
-    const kind = lv >= 3 && r2 < 0.12 ? 'bomb' : lv >= 2 && r2 < 0.27 ? 'cannon' : pick(GUNS);
-    things.push({ type: 'pick', kind, x: rnd(25, 155), y: -10 });
+    const r2 = gR();
+    const kind = lv >= 3 && r2 < 0.12 ? 'bomb' : lv >= 2 && r2 < 0.27 ? 'cannon' : gpick(GUNS);
+    things.push({ type: 'pick', kind, x: grnd(25, 155), y: -10 });
   } else if (k === 'barrier') {
-    const w = ri(50, 80), side = ri(0, 2);
+    const w = gri(50, 80), side = gri(0, 2);
     const x0 = side === 0 ? ROAD_L : side === 1 ? ROAD_R - w : Math.round(MID - w / 2);
     const hp = (6 + lv * 3 + s) * unit();
     things.push({ type: 'barrier', x0, x1: x0 + w, y: -12, hp });
   } else if (k === 'dad') {
-    const dir = Math.random() < 0.5 ? 1 : -1;
+    const dir = gR() < 0.5 ? 1 : -1;
     things.push({ type: 'dad', x: dir > 0 ? ROAD_L + 6 : ROAD_R - 6, y: -12, dir, hit: false });
   } else if (k === 'dog') {
-    things.push({ type: 'dog', x: rnd(30, 150), y: -10, vx: (Math.random() < 0.5 ? -1 : 1) * rnd(50, 70), cd: 0 });
+    things.push({ type: 'dog', x: grnd(30, 150), y: -10, vx: (gR() < 0.5 ? -1 : 1) * grnd(50, 70), cd: 0 });
   } else if (k === 'biker') {
-    things.push({ type: 'biker', x: rnd(30, 150), y: -12 });
+    things.push({ type: 'biker', x: grnd(30, 150), y: -12 });
+  } else if (k === 'swing') {
+    // a mic stand on a rope swings across the road: it knocks comedians off, it does not cost a heart
+    things.push({ type: 'swing', y: -30, ph: grnd(0, 6), sp: grnd(1.6, 2.2) + lv * 0.05, cd: 0 });
+  } else if (k === 'speaker') {
+    // a speaker box rolls across the road and bounces off the edges
+    things.push({ type: 'speaker', x: gR() < 0.5 ? ROAD_L + 6 : ROAD_R - 6, y: -10, vx: (gR() < 0.5 ? 1 : -1) * grnd(55, 75), cd: 0 });
   }
 }
 
@@ -446,17 +535,21 @@ function spawn(ev) {
   if (ev.type === 'gate') {
     gateRows(level, ev.s).forEach((pieces, i) => gates.push({ y: -16 - i * 26, pieces, used: false, pick: -1 }));
   } else if (ev.type === 'mob') {
-    spawnMob(rnd(30, 150), -20, Math.round((3 + level * 1.5 + ev.s * 1.8) * rnd(0.8, 1.25)), ev.s, 12);
+    spawnMob(grnd(30, 150), -20, Math.round((3 + level * 1.5 + ev.s * 1.8) * grnd(0.8, 1.25)), ev.s, 12);
   } else if (ev.type === 'extra') {
     spawnExtra(ev.s);
   } else if (ev.type === 'crossing') {
     crossing = { y: -6, phase: 'approach', timer: 0, slips: 0, trainX: 0, spawnT: 0, s: ev.s };
   } else if (ev.type === 'boss') {
-    const hp = Math.round(T.bossHp * Math.pow(T.bossGrowth, level - 1));
-    boss = { x: MID, y: -32, hp, max: hp, adv: 4 + level * 0.3,
-             rate: Math.max(0.55, 1.6 - 0.08 * level), throwT: 1.2, hit: 0,
-             angry: false, summonT: 7, tauntT: 4, dying: 0 };
+    const secs = Math.min(T.bossSecsMax, T.bossSecs + T.bossSecsPer * level);
+    const hp = Math.round(Math.max(T.bossHpMin * level, N * T.dpsPer * jokeMult() * secs));
+    const l1 = level === 1;   // the first boss is a gentle one: slower, fewer tomatoes, a pause before the first throw
+    boss = { x: MID, y: -BOSS_S, hp, max: hp, adv: l1 ? 3.2 : 4 + level * 0.3,
+             rate: l1 ? 2.2 : Math.max(0.7, 1.7 - 0.08 * level), throwT: l1 ? 3 : 1.5, hit: 0, hitCD: 0,
+             angry: false, summonT: l1 ? 12 : 8, tauntT: 4, dying: 0 };
+    bossN = N;
     banner('BOSS: ' + bossName());
+    sfx('boss');
   }
 }
 
@@ -475,9 +568,11 @@ function applyGate(g) {
   N = Math.min(T.maxN, Math.max(0, N));
   pulse = 0.35;
   const good = g.op === '+' || g.op === 'x';
+  if (good) score += 10 * level;                  // the score moves from the first gate on
   burst(sx, squadY(), good ? '#1fbf5f' : '#ff4d4d', 8);
-  pop(g.op + g.v, sx, squadY() - rad(N) - 20, good ? '#1fbf5f' : '#ff4d4d');
+  pop(g.op + g.v, sx + (sx < MID ? 30 : -30), squadY() - rad(N) - 6, good ? '#1fbf5f' : '#ff4d4d');   // beside the crowd count, not on it
   if (!good) kick(2, 40);
+  sfx(good ? 'good' : 'bad');
 }
 
 // each joke that hits a dashed gate nudges its number up; red gates can flip to green
@@ -500,7 +595,7 @@ function hitMob(m, dmg, noKb) {
   if (!noKb) m.y -= 0.6;                                  // knockback
   if (m.cur <= 0) {
     m.c--; m.cur = m.hu; score += 10;
-    const o = OFF[Math.min(m.c, 59)];
+    const o = OFF[Math.min(m.c, MAXF - 1)];
     fall(HEK_A, m.x + o.x, m.y + o.y, rnd(-25, 25), -rnd(30, 50));
     burst(m.x + o.x, m.y + o.y, '#ff4d4d', 3);
     if (Math.random() < 0.3) pop(pick(['HA!', 'LOL', 'BOO', 'ROFL']), m.x + o.x, m.y - 6, '#ffd23f');
@@ -512,7 +607,8 @@ function collect(kind) {
   else if (kind === 'cannon') {
     cannons.push({ x: clamp(sx, ROAD_L + 6, ROAD_R - 6), y: squadY() - 20, t: T.cannonTime, fireT: 0 });
     banner('MIC STAND CANNON!');
-  } else { weapon = kind; weaponT = T.weaponTime; banner(WEAP[kind].name + '!'); }
+  } else { weapon = kind; weaponT = T.weaponTime + 2 * ups.power; banner(WEAP[kind].name + '!'); }
+  sfx('coin');
 }
 
 function detonate() {
@@ -523,7 +619,7 @@ function detonate() {
     if (th.type === 'dog') return false; // the dog runs off home
     return true;
   });
-  if (boss && !boss.dying) { boss.hp -= boss.max * 0.25; boss.hit = 0.2; boss.kb = 4; pop('OOF', boss.x, boss.y - 4, '#ffffff'); }
+  if (boss && !boss.dying) { boss.hp -= boss.max * 0.25; bossHit(0.2); boss.kb = 4; pop('OOF', boss.x, boss.y - 4, '#ffffff'); }
   flash = 0.15;
   pop('BAM!', MID, H / 2 - 30, '#ffd23f');
   kick(6, 200);
@@ -544,8 +640,8 @@ function explode(x, y, R, dmg, word) {
       if (th.hp <= 0) breakCrate(th);
     }
   }
-  if (boss && !boss.dying && Math.abs(boss.x - x) < 15 + R && y > boss.y - R && y < boss.y + 30 + R) {
-    boss.hp -= dmg; boss.hit = 0.12; boss.kb = 3;
+  if (boss && !boss.dying && Math.abs(boss.x - x) < BOSS_HW + R && y > boss.y - R && y < boss.y + BOSS_S + R) {
+    boss.hp -= dmg; bossHit(0.12); boss.kb = 3;
   }
   rings.push({ x, y, r: 2, max: R, life: 0.35 });
   burst(x, y, '#ff9f1c', 10); burst(x, y, '#ffffff', 6);
@@ -580,8 +676,8 @@ function bulletHit(b) {
     const r = rad(m.c);
     if (Math.abs(b.x - m.x) < r && Math.abs(b.y - m.y) < r) { hitMob(m, b.dmg); return m; }
   }
-  if (boss && !boss.dying && boss !== b.last && b.x > boss.x - 15 && b.x < boss.x + 15 && b.y > boss.y && b.y < boss.y + 30) {
-    boss.hp -= b.dmg; boss.hit = 0.08; boss.kb = Math.min(3, (boss.kb || 0) + 0.5);
+  if (boss && !boss.dying && boss !== b.last && b.x > boss.x - BOSS_HW && b.x < boss.x + BOSS_HW && b.y > boss.y && b.y < boss.y + BOSS_S) {
+    boss.hp -= b.dmg; bossHit(0.06); boss.kb = Math.min(3, (boss.kb || 0) + 0.5);
     if (Math.random() < 0.04) pop(pick(['OOF', 'OW!', 'BOO']), boss.x + rnd(-10, 10), boss.y - 4, '#ffffff');
     return boss;
   }
@@ -592,6 +688,7 @@ const mkBullet = (x, y, vx, dmg, pierce, big, col) => ({ x, y, vx, dmg, pierce, 
 // ---------- update ----------
 function update(dt) {
   t += dt;
+  if (stairs) return updateStairs(dt);
   const sy = squadY();
   const near = (x, y, r) => Math.hypot(x - sx, y - sy) < r;
 
@@ -623,7 +720,7 @@ function update(dt) {
   pops = pops.filter(p => p.life > 0);
   for (const f of fallers) { f.x += f.vx * dt; f.y += f.vy * dt; f.vy += 90 * dt; f.a += f.va * dt; f.life -= dt; }
   fallers = fallers.filter(f => f.life > 0);
-  if (boss) boss.kb = Math.max(0, (boss.kb || 0) - dt * 15);
+  if (boss) { boss.kb = Math.max(0, (boss.kb || 0) - dt * 15); boss.hitCD -= dt; }
 
   // timers
   if (weaponT > 0) { weaponT -= dt; if (weaponT <= 0) weapon = 'normal'; }
@@ -659,6 +756,7 @@ function update(dt) {
   }
   dist += sp * dt;
   roadOff = (roadOff + sp * dt) % 16;
+  propOff = (propOff + sp * dt) % 96;
   while (evi < events.length && dist >= events[evi].d) spawn(events[evi++]);
 
   // gates
@@ -672,6 +770,7 @@ function update(dt) {
     }
   }
   gates = gates.filter(g => g.y < H + 20);
+  peakN = Math.max(peakN, N);
   if (N <= 0) return loseHeart(lastCause);
 
   // road things
@@ -713,6 +812,24 @@ function update(dt) {
         th.cd = Math.max(0, th.cd - dt);
         if (th.cd <= 0 && near(th.x, th.y, rS + 3)) { th.cd = 1.5; hurt(2 + Math.floor(level / 2), 'dog'); burst(sx, sy, '#3fd0ff', 6); pop('WOOF', th.x, th.y - 8, '#a0622d'); pushV = Math.sign(th.vx || 1) * 110; }
         break;
+      case 'swing': {
+        th.y += sp * dt; th.cd = Math.max(0, th.cd - dt);
+        th.hx = MID + Math.sin(t * th.sp + th.ph) * 72;          // the mic head sweeps the whole road
+        if (th.cd <= 0 && Math.abs(th.y - sy) < 7 && Math.abs(th.hx - sx) < rS + 3) {
+          th.cd = 1.2; hurt(Math.max(2, Math.ceil(N * 0.12)), 'swing'); pushV = Math.sign(Math.cos(t * th.sp + th.ph) || 1) * 120;
+          pop('CLONK', th.hx, th.y - 10, '#aaaaaa'); kick(3, 60); sfx('bad');
+        }
+        break;
+      }
+      case 'speaker':
+        th.y += (sp + 6) * dt; th.x += th.vx * dt; th.cd = Math.max(0, th.cd - dt);
+        if (th.x < ROAD_L + 5) { th.x = ROAD_L + 5; th.vx = Math.abs(th.vx); }
+        if (th.x > ROAD_R - 5) { th.x = ROAD_R - 5; th.vx = -Math.abs(th.vx); }
+        if (th.cd <= 0 && near(th.x, th.y, rS + 4)) {
+          th.cd = 1.5; hurt(Math.max(2, Math.ceil(N * 0.1)), 'speaker'); burst(sx, sy, '#3fd0ff', 6);
+          pop('THUD', th.x, th.y - 8, '#aaaaaa'); pushV = Math.sign(th.vx) * 100; sfx('bad');
+        }
+        break;
       case 'biker':
         th.y += sp * dt;
         if (near(th.x, th.y, rS + 4)) {
@@ -737,7 +854,7 @@ function update(dt) {
     if (Math.hypot(dx, sy - m.y) < rS + rad(m.c) - 4) {
       const k = Math.min(N, m.c);
       hurt(k, 'mob'); m.c -= k; score += k * 10;
-      for (let i = 0; i < Math.min(k, 6); i++) { const o = OFF[Math.min(m.c + i, 59)]; fall(HEK_A, m.x + o.x, m.y + o.y, rnd(-30, 30), -rnd(20, 40)); }
+      for (let i = 0; i < Math.min(k, 6); i++) { const o = OFF[Math.min(m.c + i, MAXF - 1)]; fall(HEK_A, m.x + o.x, m.y + o.y, rnd(-30, 30), -rnd(20, 40)); }
       burst(m.x, (m.y + sy) / 2, '#ff4d4d', Math.min(10, k + 2));
       burst(sx, sy, '#3fd0ff', Math.min(10, k + 2));
       if (N <= 0) break;
@@ -748,17 +865,17 @@ function update(dt) {
 
   // jokes: crowd, cannons, biker helpers
   const w = WEAP[weapon];
-  const r0 = Math.min(14, 3 + N * 0.4), dmg = N * T.dpsPer / r0 * w.dmg;
+  const r0 = Math.min(14, 3 + N * 0.4), dmg = N * T.dpsPer / r0 * w.dmg * jokeMult();
   beamTop = -1;
   if (w.beam) {
     // spotlight: burns the first thing straight above the crowd
-    const bdmg = N * T.dpsPer * w.dmg * dt;
+    const bdmg = N * T.dpsPer * w.dmg * jokeMult() * dt;
     let best = null, by = -10;
     for (const m of mobs) if (m.c > 0 && Math.abs(m.x - sx) < rad(m.c) && m.y < sy && m.y > by) { best = m; by = m.y; }
     for (const th of things) if (th.type === 'barrier' && !th.dead && sx > th.x0 && sx < th.x1 && th.y + 10 < sy && th.y + 10 > by) { best = th; by = th.y + 10; }
-    if (boss && !boss.dying && Math.abs(boss.x - sx) < 15 && boss.y + 30 > by && boss.y < sy) { best = boss; by = boss.y + 28; }
+    if (boss && !boss.dying && Math.abs(boss.x - sx) < BOSS_HW && boss.y + BOSS_S > by && boss.y < sy) { best = boss; by = boss.y + BOSS_S - 2; }
     beamTop = Math.max(0, by);
-    if (best && best === boss) { boss.hp -= bdmg; boss.hit = 0.05; }
+    if (best && best === boss) { boss.hp -= bdmg; bossHit(0.05); }
     else if (best && best.type === 'barrier') { best.hp -= bdmg; best.flash = 0.05; if (best.hp <= 0) breakCrate(best); }
     else if (best) hitMob(best, bdmg, true);
   } else {
@@ -766,7 +883,7 @@ function update(dt) {
     while (fireAcc >= 1) {
       fireAcc -= 1;
       if (bullets.length >= 120) continue;
-      const o = OFF[ri(0, Math.min(N, 60) - 1)], x = sx + o.x, y = sy + o.y - 4;
+      const o = OFF[ri(0, Math.min(N, MAXF) - 1)], x = sx + o.x, y = sy + o.y - 4;
       if (w.spread) for (const vx of [-45, 0, 45]) bullets.push(mkBullet(x, y, vx, dmg, 1, false, w.col));
       else if (w.fan) for (let i = 0; i < w.fan; i++) {
         const b = mkBullet(x, y, (i - (w.fan - 1) / 2) * 30, dmg, w.pierce, false, w.col); b.kind = w.kind; b.speed = w.speed;
@@ -823,7 +940,7 @@ function update(dt) {
     mn.y += sp * dt; mn.lit = Math.max(0, mn.lit - dt);
     const trig = mobs.some(m => m.c > 0 && Math.hypot(m.x - mn.x, m.y - mn.y) < rad(m.c) + 3) ||
       things.some(th => th.type === 'barrier' && !th.dead && mn.x > th.x0 - 3 && mn.x < th.x1 + 3 && mn.y > th.y - 3 && mn.y < th.y + 13) ||
-      (boss && !boss.dying && Math.abs(boss.x - mn.x) < 17 && mn.y > boss.y && mn.y < boss.y + 32);
+      (boss && !boss.dying && Math.abs(boss.x - mn.x) < BOSS_HW + 2 && mn.y > boss.y && mn.y < boss.y + BOSS_S + 2);
     if (trig) { mn.dead = true; explode(mn.x, mn.y, 18, mn.dmg, pick(['PFFFT', 'POOT', 'BRAAP'])); }
     if (mn.y > sy - 6) mn.dead = true;            // fizzles out before it reaches the crowd
   }
@@ -844,7 +961,7 @@ function update(dt) {
     if (boss.dying <= 0) {
       for (let i = 0; i < 3; i++) burst(boss.x, boss.y + 15, pick(['#9b4dff', '#ffd23f', '#ff4d4d']), 20);
       kick(7, 250);
-      return levelClear();
+      return startStairs();
     }
   } else if (boss) {
     boss.y += (boss.y < 36 ? 40 : boss.adv * (boss.angry ? 1.4 : 1)) * dt;
@@ -853,9 +970,10 @@ function update(dt) {
     boss.throwT -= dt;
     if (boss.throwT <= 0 && boss.y >= 36) {
       boss.throwT = boss.rate * (boss.angry ? 0.75 : 1);
-      const ox = boss.x, oy = boss.y + 18, a = Math.atan2(sy - oy, sx - ox);
-      for (const da of boss.angry ? [-0.25, 0, 0.25] : [0])      // angry: three tomatoes at once
-        tomatoes.push({ x: ox, y: oy, vx: Math.cos(a + da) * 95, vy: Math.sin(a + da) * 95, dead: false });
+      // a lobbed tomato lands where you stood when it was thrown; a red ring shows the spot, so you can step away
+      const ox = boss.x, oy = boss.y + 24;
+      for (const dx of boss.angry ? [-28, 0, 28] : [0])          // angry: three tomatoes at once
+        tomatoes.push({ x: ox, y: oy, x0: ox, y0: oy, tx: clamp(sx + dx, ROAD_L + 4, ROAD_R - 4), ty: sy, f: 0, dead: false });
     }
     // bodyguards: a small heckler gang jumps out every few seconds
     boss.summonT -= dt;
@@ -883,17 +1001,21 @@ function update(dt) {
       mobs = []; tomatoes = [];
       return;
     }
-    if (boss.y + 30 >= sy - rS) {
+    if (boss.y + BOSS_S >= sy - rS) {
       const n = bossName().toLowerCase();
       return loseHeart(n.charAt(0).toUpperCase() + n.slice(1) + ' says the list is closed.');
     }
   }
   for (const tm of tomatoes) {
-    tm.x += tm.vx * dt; tm.y += tm.vy * dt;
-    if (Math.hypot(tm.x - sx, tm.y - sy) < rS) {
-      tm.dead = true; hurt(Math.max(1, Math.ceil(N * 0.08)), 'tomato'); burst(tm.x, tm.y, '#ff4d4d', 8);
-      pop('SPLAT', tm.x, tm.y - 10, '#ff4d4d');
-    } else if (tm.y > H + 5 || tm.x < -5 || tm.x > W + 5) tm.dead = true;
+    tm.f += dt / T.tomatoFly;
+    const f = Math.min(1, tm.f);
+    tm.x = tm.x0 + (tm.tx - tm.x0) * f;
+    tm.y = tm.y0 + (tm.ty - tm.y0) * f - Math.sin(f * Math.PI) * 30;   // arc up and over
+    if (tm.f >= 1) {
+      tm.dead = true; burst(tm.tx, tm.ty, '#ff4d4d', 8);
+      if (Math.hypot(tm.tx - sx, tm.ty - sy) < rS + 2) { hurt(Math.max(1, Math.ceil(N * 0.06)), 'tomato'); pop('SPLAT', tm.tx, tm.ty - 10, '#ff4d4d'); sfx('splat'); }
+      else pop('MISS', tm.tx, tm.ty - 10, '#777777');
+    }
   }
   tomatoes = tomatoes.filter(tm => !tm.dead);
   if (N <= 0) return loseHeart(lastCause);
@@ -906,7 +1028,7 @@ function update(dt) {
 // ---------- drawing ----------
 // lean: -1..1 shifts the back rows sideways; white: sprite for the front figure (hit flash)
 function drawCrowd(cx, cy, n, a, b, lean, white) {
-  const k = Math.min(n, 60), fr = (t * 8 | 0) & 1, ln = (lean || 0) * 0.35;
+  const k = Math.min(n, MAXF), fr = (t * 8 | 0) & 1, ln = (lean || 0) * 0.35;
   for (const i of SORTED) {
     if (i >= k) continue;
     const o = OFF[i];
@@ -932,8 +1054,15 @@ function drawGate(g) {
       ctx.fillRect(x0 + 1, y, w, 1); ctx.fillRect(x0 + 1, y + 13, w, 1);
       ctx.fillRect(x0 + 1, y, 1, 14); ctx.fillRect(x1 - 2, y, 1, 14);
     }
-    const pf = gt.passAt !== undefined ? 1 - (t - gt.passAt) / 0.7 : 0;
-    if (pf > 0) { ctx.globalAlpha = pf * 0.8; ctx.fillStyle = good ? '#5fff9a' : '#ff7a7a'; ctx.fillRect(x0 - 3, y - 4, w + 8, 22); ctx.globalAlpha = 1; }
+    const pf = gt.passAt !== undefined ? 1 - (t - gt.passAt) / 1.0 : 0;
+    if (pf > 0) {                                 // 1 s flash plus a big tick or cross, so the first-timer sees what the gate did
+      ctx.globalAlpha = pf * 0.8; ctx.fillStyle = good ? '#5fff9a' : '#ff7a7a'; ctx.fillRect(x0 - 3, y - 6, w + 8, 26);
+      ctx.globalAlpha = Math.min(1, pf * 2); ctx.fillStyle = good ? '#5fff9a' : '#ff7a7a';
+      const mx = Math.round((x0 + x1) / 2), my = y - 16;
+      if (good) for (let i = 0; i < 4; i++) { ctx.fillRect(mx - 6 + i, my + 4 + i, 2, 2); ctx.fillRect(mx - 2 + i * 2, my + 7 - i * 2, 2, 2); }
+      else for (let i = 0; i < 7; i++) { ctx.fillRect(mx - 4 + i, my + i, 2, 2); ctx.fillRect(mx + 2 - i, my + i, 2, 2); }
+      ctx.globalAlpha = 1;
+    }
     drawText(gt.op + gt.v, (x0 + x1) / 2, y + 2, 2, col);
     ctx.globalAlpha = 1;
   });
@@ -958,6 +1087,26 @@ function drawCrossing(c) {
   if (c.phase === 'wait') drawTextS(Math.ceil(c.timer), MID, y - 16, 2, '#ffd23f');
 }
 
+function drawCount(n, x, y) {
+  const str = String(Math.max(0, n)), sc = pulse > 0 ? 3 : 2, w = str.length * 4 * sc + 3;
+  ctx.globalAlpha = 0.75; ctx.fillStyle = '#000'; ctx.fillRect(Math.round(x - w / 2), y - 2, w, 5 * sc + 4); ctx.globalAlpha = 1;
+  drawTextS(str, x, y, sc, '#ffffff');
+}
+function drawStairs(th) {
+  const st = stairs;
+  st.steps.forEach((s, i) => {
+    const y = stairY(i), w = 150 - i * 12, x0 = Math.round(MID - w / 2), on = i < st.i;
+    ctx.fillStyle = on ? th.glow : '#1a1a1a'; ctx.fillRect(x0, y, w, 6);
+    ctx.fillStyle = on ? '#000' : th.edge; ctx.fillRect(x0 + 1, y + 1, w - 2, 4);
+    drawTextS('X' + s.m, x0 + w - 12, y - 7, 1, on ? '#ffd23f' : '#555555');
+    if (!on && i === st.i) drawText(String(s.cost), x0 + 12, y - 7, 1, '#777777');
+  });
+  const cy = st.i ? stairY(st.i - 1) - 4 : squadY();
+  drawCrowd(MID, cy, st.n, COM_A, COM_B, 0);
+  for (const p of parts) { ctx.fillStyle = p.col; ctx.fillRect(Math.round(p.x), Math.round(p.y), 1, 1); }
+  for (const p of pops) { ctx.globalAlpha = Math.min(1, p.life / 0.3); drawTextS(p.txt, p.x, Math.round(p.y), 1, p.col); ctx.globalAlpha = 1; }
+  drawCount(st.n, MID, Math.round(cy - rad(st.n) - 12));
+}
 function drawThing(th) {
   const fr = (t * 6 | 0) & 1;
   const x = Math.round(th.x), y = Math.round(th.y);
@@ -984,6 +1133,15 @@ function drawThing(th) {
       ctx.drawImage(PRAM, th.dir > 0 ? x + 4 : x - 9, y + 3);
       break;
     case 'dog': ctx.drawImage(fr ? DOG_A : DOG_B, x - 3, y - 2); break;
+    case 'swing': {
+      const hx = Math.round(th.hx === undefined ? MID : th.hx);
+      ctx.fillStyle = '#555';                       // the rope from the lighting rig to the mic head
+      for (let i = 0; i <= 10; i++) ctx.fillRect(Math.round(MID + (hx - MID) * i / 10), y - 26 + Math.round(26 * i / 10), 1, 1);
+      ctx.fillStyle = '#777'; ctx.fillRect(MID - 6, y - 27, 13, 2);
+      ctx.fillStyle = '#aaa'; ctx.fillRect(hx - 2, y - 2, 5, 5); ctx.fillStyle = '#ddd'; ctx.fillRect(hx - 1, y - 1, 3, 3);
+      break;
+    }
+    case 'speaker': ctx.drawImage(SPEAKER, x - 4, y - 3); break;
     case 'biker':
       ctx.drawImage(BIKER, x - 4, y - 4 + (fr ? 1 : 0));
       if ((t * 3 | 0) & 1) drawText('+', x, y - 11, 1, '#1fbf5f');
@@ -1000,16 +1158,30 @@ function draw() {
   ctx.restore();
 }
 
+function drawProps(th) {
+  // slow props in the margins: a lamp post on the left, a chair and a poster on the right; they scroll with the road
+  for (let y = propOff - 96; y < H; y += 96) {
+    const a = Math.round(y), b = Math.round(y + 48);
+    ctx.fillStyle = th.edge; ctx.fillRect(3, a, 1, 14);                        // lamp post
+    ctx.fillStyle = (t * 2 | 0) & 1 ? th.glow : th.prop; ctx.fillRect(2, a - 1, 3, 2);
+    ctx.fillStyle = th.prop; ctx.fillRect(173, b, 4, 1); ctx.fillRect(173, b + 1, 1, 4); ctx.fillRect(176, b + 1, 1, 4); ctx.fillRect(176, b - 4, 1, 4);  // chair
+    ctx.fillStyle = th.edge; ctx.fillRect(172, a + 20, 6, 8);                   // poster
+    ctx.fillStyle = th.prop; ctx.fillRect(173, a + 22, 4, 1); ctx.fillRect(173, a + 24, 3, 1);
+  }
+}
 function drawScene() {
-  ctx.fillStyle = '#1e1e1e';                    // road edges and centre dashes, very dim
+  const th = theme();
+  ctx.fillStyle = th.edge;                      // road edges and centre dashes in the stage colours, dim
   for (let y = roadOff - 16; y < H; y += 16) {
     ctx.fillRect(ROAD_L - 2, Math.round(y), 1, 8);
     ctx.fillRect(ROAD_R + 1, Math.round(y), 1, 8);
   }
-  ctx.fillStyle = '#141414';
+  ctx.fillStyle = th.dash;
   for (let y = roadOff - 16; y < H; y += 16) ctx.fillRect(MID, Math.round(y) + 4, 1, 4);
+  drawProps(th);
 
-  if (state === 'menu') { drawCrowd(MID, H - 70, 12, COM_A, COM_B); return; }
+  if (state === 'menu' || state === 'shop') { drawCrowd(MID, H - 70, 40, COM_A, COM_B); return; }
+  if (stairs) return drawStairs(th);
 
   const sy = squadY();
   if (crossing) drawCrossing(crossing);
@@ -1025,23 +1197,35 @@ function drawScene() {
   }
   for (const mn of mines) ctx.drawImage((t * 4 | 0) & 1 ? MINE_LIT : MINE, Math.round(mn.x - 2), Math.round(mn.y - 1));
   if (boss) {
-    const spr = boss.hit > 0 ? BOSS_W : BOSS;
+    const spr = boss.hit > 0 ? BOSS_W : BOSSES[THEMES.indexOf(th)];
     if (boss.dying > 0) {
       // tips over in 45-degree steps and sinks
       const k = Math.min(1, (2.4 - boss.dying) / 1.4), ang = Math.round(k * 2) * (Math.PI / 4) * (boss.x < MID ? -1 : 1);
       ctx.save();
       ctx.globalAlpha = Math.min(1, boss.dying / 0.6 + 0.2);
-      ctx.translate(Math.round(boss.x), Math.round(boss.y + 15 + k * 8));
+      ctx.translate(Math.round(boss.x), Math.round(boss.y + BOSS_S / 2 + k * 8));
       ctx.rotate(ang);
-      ctx.drawImage(spr, -15, -15, 30, 30);
+      ctx.drawImage(spr, -BOSS_S / 2, -BOSS_S / 2, BOSS_S, BOSS_S);
       ctx.restore();
     } else {
-      ctx.drawImage(spr, Math.round(boss.x - 15), Math.round(boss.y - (boss.kb || 0)), 30, 30);
-      if (boss.angry && (t * 4 | 0) & 1) { ctx.fillStyle = '#ff4d4d'; ctx.fillRect(Math.round(boss.x) - 9, Math.round(boss.y) - 3, 3, 1); ctx.fillRect(Math.round(boss.x) + 6, Math.round(boss.y) - 3, 3, 1); }
+      ctx.drawImage(spr, Math.round(boss.x - BOSS_S / 2), Math.round(boss.y - (boss.kb || 0)), BOSS_S, BOSS_S);
+      if (boss.angry && (t * 4 | 0) & 1) { ctx.fillStyle = '#ff4d4d'; ctx.fillRect(Math.round(boss.x) - 14, Math.round(boss.y) - 4, 5, 2); ctx.fillRect(Math.round(boss.x) + 9, Math.round(boss.y) - 4, 5, 2); }
     }
-    ctx.fillStyle = '#333'; ctx.fillRect(ROAD_L, H - 9, ROAD_R - ROAD_L, 4);
-    ctx.fillStyle = boss.angry ? '#ff9f1c' : '#ff4d4d';
-    ctx.fillRect(ROAD_L, H - 9, Math.max(0, Math.round((ROAD_R - ROAD_L) * boss.hp / boss.max)), 4);
+  }
+  // bottom bar: the road to the boss, then the boss's health, each with a label
+  {
+    const bw = ROAD_R - ROAD_L - 22, x0 = ROAD_L + 22, y = H - 9;
+    ctx.fillStyle = '#222'; ctx.fillRect(x0, y, bw, 4);
+    if (boss) {
+      drawText('BOSS', ROAD_L + 10, y - 1, 1, '#ff8080');
+      ctx.fillStyle = boss.angry ? '#ff9f1c' : '#ff4d4d';
+      ctx.fillRect(x0, y, Math.max(0, Math.round(bw * boss.hp / boss.max)), 4);
+    } else {
+      const end = events.length ? events[events.length - 1].d : 1;
+      drawText('GO', ROAD_L + 8, y - 1, 1, '#777777');
+      ctx.fillStyle = th.glow; ctx.fillRect(x0, y, Math.round(bw * Math.min(1, dist / end)), 4);
+      ctx.fillStyle = '#ff4d4d'; ctx.fillRect(x0 + bw - 2, y - 2, 3, 8);    // the boss waits at the end
+    }
   }
   for (const c of cannons) ctx.drawImage(MICSTAND, Math.round(c.x - 2), Math.round(c.y - 6));
   if (beamTop >= 0) {                             // spotlight beam
@@ -1074,15 +1258,22 @@ function drawScene() {
     ctx.fillStyle = r.life > 0.2 ? '#ffffff' : '#ff9f1c';
     for (let i = 0; i < 16; i++) { const a = i * Math.PI / 8; ctx.fillRect(Math.round(r.x + Math.cos(a) * r.r), Math.round(r.y + Math.sin(a) * r.r), 1, 1); }
   }
-  for (const tm of tomatoes) ctx.drawImage(TOMATO, Math.round(tm.x - 1), Math.round(tm.y - 1));
+  for (const tm of tomatoes) {                    // landing ring: shrinks and blinks faster as the tomato comes down
+    const rr = Math.round(3 + (1 - tm.f) * 6);
+    if ((t * (6 + tm.f * 10) | 0) & 1 || tm.f > 0.75) {
+      ctx.fillStyle = '#ff4d4d';
+      for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; ctx.fillRect(Math.round(tm.tx + Math.cos(a) * rr), Math.round(tm.ty + Math.sin(a) * rr * 0.6), 1, 1); }
+    }
+    ctx.drawImage(TOMATO, Math.round(tm.x - 1), Math.round(tm.y - 1));
+  }
   for (const th of things) if (th.type === 'flyer') drawThing(th);   // flyers float above everything
   for (const p of parts) { ctx.fillStyle = p.col; ctx.fillRect(Math.round(p.x), Math.round(p.y), 1, 1); }
-  drawTextS(Math.max(0, N), sx, Math.round(sy - rad(N) - 12), pulse > 0 ? 3 : 2, '#ffffff');
   for (const p of pops) {
     ctx.globalAlpha = Math.min(1, p.life / 0.3);
     drawTextS(p.txt, p.x, Math.round(p.y), 1, p.col);
     ctx.globalAlpha = 1;
   }
+  drawCount(N, sx, Math.round(sy - rad(N) - 12));   // last, on a dark plate, so pop text never covers it
   if (bombT > 0) drawTextS(Math.ceil(bombT), MID, Math.round(H / 2 - 15), 6, '#ff4d4d');
   if (flash > 0) { ctx.globalAlpha = 0.5; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
 }
@@ -1105,13 +1296,65 @@ function frame(ts) {
   setHud('hLvl', level);
   setHud('hScore', score);
   setHud('hHearts', '♥'.repeat(Math.max(0, hearts)));
-  setHud('hWeap', weapon !== 'normal' ? WEAP[weapon].name + ' ' + Math.ceil(weaponT) : '');
+  showWeap();
   if (state === 'play') raf = requestAnimationFrame(frame);
 }
+// the active power-up: its icon, name, seconds left and a draining bar, in its own colour
+let weapShown = '';
+const ICON_URL = {};
+function showWeap() {
+  const on = weapon !== 'normal' && state === 'play';
+  if ((on ? weapon : '') !== weapShown) {
+    weapShown = on ? weapon : '';
+    $('hWeapIco').style.display = $('hWeapBar').style.display = on ? '' : 'none';
+    if (on) {
+      ICON_URL[weapon] = ICON_URL[weapon] || ICONS[weapon].toDataURL();
+      $('hWeapIco').src = ICON_URL[weapon];
+      $('hWeap').style.color = PICK_COL[weapon];
+    }
+  }
+  setHud('hWeapTxt', on ? WEAP[weapon].name + ' ' + Math.ceil(weaponT) + 's' : '');
+  if (on) $('hWeapFill').style.width = Math.round(100 * weaponT / (T.weaponTime + 2 * ups.power)) + '%';
+}
+
+// ---------- sound: off by default; short synth sounds, no files ----------
+let actx = null, lastSfx = {};
+function sfx(k) {
+  if (!soundOn) return;
+  try {
+    if (!actx) actx = new (window.AudioContext || window.webkitAudioContext)();
+    if (actx.state === 'suspended') actx.resume();
+    const now = actx.currentTime;
+    if (lastSfx[k] && now - lastSfx[k] < 0.06) return;     // no machine-gun stacking
+    lastSfx[k] = now;
+    const tone = (f0, f1, dur, type, vol, at) => {
+      const o = actx.createOscillator(), g = actx.createGain(), t0 = now + (at || 0);
+      o.type = type; o.frequency.setValueAtTime(f0, t0); o.frequency.exponentialRampToValueAtTime(f1, t0 + dur);
+      g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+      o.connect(g).connect(actx.destination); o.start(t0); o.stop(t0 + dur + 0.02);
+    };
+    const noise = (dur, f, q, vol, at) => {
+      const n = Math.round(actx.sampleRate * dur), buf = actx.createBuffer(1, n, actx.sampleRate), d = buf.getChannelData(0);
+      for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+      const src = actx.createBufferSource(), bp = actx.createBiquadFilter(), g = actx.createGain(), t0 = now + (at || 0);
+      src.buffer = buf; bp.type = 'bandpass'; bp.frequency.value = f; bp.Q.value = q;
+      g.gain.setValueAtTime(vol, t0); g.gain.exponentialRampToValueAtTime(0.001, t0 + dur);
+      src.connect(bp).connect(g).connect(actx.destination); src.start(t0);
+    };
+    if (k === 'good') { tone(520, 780, 0.08, 'square', 0.05); tone(780, 1040, 0.08, 'square', 0.05, 0.07); }
+    else if (k === 'bad') tone(220, 90, 0.22, 'sawtooth', 0.06);
+    else if (k === 'coin') tone(880, 1320, 0.09, 'square', 0.04);
+    else if (k === 'splat') noise(0.18, 500, 1, 0.25);
+    else if (k === 'boss') { noise(0.9, 300, 0.7, 0.18); tone(110, 70, 0.6, 'sawtooth', 0.05); }
+    else if (k === 'win') for (let i = 0; i < 7; i++) noise(0.12, 600 + (i % 3) * 180, 3, 0.2, i * 0.13);   // a laugh track
+    else if (k === 'lose') tone(330, 110, 0.5, 'triangle', 0.08);
+  } catch (e) {}
+}
+
 function startLoop() { if (!raf) { last = performance.now(); raf = requestAnimationFrame(frame); } }
 
 // ---------- screens ----------
-const OVS = ['menu', 'pause', 'lost', 'clear', 'over'];
+const OVS = ['menu', 'shop', 'pause', 'lost', 'clear', 'over'];
 function show(id) { OVS.forEach(o => $(o).classList.toggle('on', o === id)); }
 function setState(s) {
   state = s;
@@ -1126,16 +1369,28 @@ function banner(txt) {
 
 function startLevel(lv, newRun) {
   level = lv;
-  if (newRun) { score = 0; hearts = T.hearts; }
-  N = T.startSquad + T.startPerLevel * (lv - 1); sx = tx = MID; dist = 0; t = 0;
+  if (newRun) { score = 0; hearts = dailyRun ? 1 : T.hearts + ups.heart; }
+  // after a lost heart you keep half of the level's biggest crowd, not back to 5
+  N = Math.max(startCrew(lv), keepN); keepN = 0; peakN = N; bossN = 0; stairs = null;
+  sx = tx = MID; dist = 0; t = 0; levelStartAt = performance.now();
   pulse = 0; fireAcc = 0; flash = 0; bombT = 0; weapon = 'normal'; weaponT = 0; lastCause = CAUSE.mob;
   gates = []; mobs = []; bullets = []; tomatoes = []; parts = []; things = []; cannons = []; helpers = [];
   pops = []; fallers = []; shake = 0; lean = 0;
   pushV = 0; pushY = 0; mineT = 0; beamTop = -1; mines = []; rings = []; bossLine = '';
   boss = null; crossing = null;
+  gR = dailyRun ? seeded(dayKey().split('-').join('') * 7 + lv) : Math.random;
   genLevel(lv);
   setState('play');
-  banner('LEVEL ' + lv);
+  banner(dailyRun ? 'DAILY LEVEL' : (lv - 1) % 5 === 0 ? 'STAGE ' + ((lv - 1) / 5 + 1) + ': ' + theme().name : 'LEVEL ' + lv);
+}
+// the daily level: the same level for everyone on this phone today, one heart, best score of the day
+const dayKey = () => new Date().toISOString().slice(0, 10);
+function seeded(a) { a = a >>> 0; return () => { a = (a + 0x6D2B79F5) >>> 0; let x = a; x = Math.imul(x ^ (x >>> 15), x | 1); x ^= x + Math.imul(x ^ (x >>> 7), x | 61); return ((x ^ (x >>> 14)) >>> 0) / 4294967296; }; }
+function saveDaily(sc) { if (daily.day !== dayKey()) daily = { day: dayKey(), best: 0 }; daily.best = Math.max(daily.best, sc); save('omssr.daily', daily); }
+function startDaily() {
+  dailyRun = true;
+  const r = seeded(+dayKey().split('-').join(''));
+  startLevel(2 + Math.floor(r() * 5), true);   // level 2-6, picked by the date
 }
 
 function recordScore() {
@@ -1155,14 +1410,22 @@ function renderHS(el, me) {
 }
 
 function showMenu() {
+  dailyRun = false;
   $('btnCont').style.display = unlocked > 1 ? '' : 'none';
   $('btnCont').textContent = 'CONTINUE: LEVEL ' + unlocked;
+  $('btnNew').classList.toggle('pulse', unlocked <= 1);
+  const total = Object.values(stars).reduce((a, b) => a + b, 0);
+  $('menuCoins').textContent = coins + ' COINS' + (total ? ' - ' + total + ' ★' : '');
+  $('btnDaily').textContent = daily.day === dayKey() && daily.best ? 'DAILY: ' + daily.best : 'DAILY';
+  $('snd').textContent = soundOn ? 'SOUND ON' : 'SOUND OFF';
   renderHS($('hsMenu'), -1);
   setState('menu');
 }
 
 function loseHeart(msg) {
   hearts--;
+  keepN = Math.floor(peakN * T.keepOnRetry);
+  sfx('lose');
   if (hearts <= 0) return gameOver(msg);
   $('lostMsg').textContent = msg;
   $('lostHearts').textContent = '♥'.repeat(hearts) + (hearts === 1 ? ' LAST ONE' : ' LEFT');
@@ -1170,14 +1433,26 @@ function loseHeart(msg) {
   setState('lost');
 }
 
+// a run always pays something, even a lost one: that's what brings you back
+function runCoins() { const got = Math.floor(score / 100); coins += got; saveUps(); return got; }
+function endRun() {
+  runCoins();
+  if (dailyRun) { saveDaily(score); score = 0; } else recordScore();   // the daily keeps its own best, not the high-score table
+  showMenu();
+}
 function gameOver(msg) {
-  const lv = level, sc = score;
-  const rank = recordScore();
+  const lv = level, sc = score, wasDaily = dailyRun;
+  const got = runCoins();
+  if (wasDaily) saveDaily(sc);
+  const rank = wasDaily ? -1 : recordScore();
+  if (wasDaily) score = 0;
   $('overMsg').textContent = msg;
-  $('overScore').textContent = 'SCORE ' + sc + ' - LEVEL ' + lv + (rank === 0 ? ' - NEW BEST!' : '');
+  $('overScore').textContent = 'SCORE ' + sc + (wasDaily ? ' - BEST TODAY ' + daily.best : ' - LEVEL ' + lv + (rank === 0 ? ' - NEW BEST!' : ''));
+  $('overCoins').textContent = '+' + got + ' COINS (' + coins + ') - spend them in the SHOP';
   renderHS($('hsOver'), rank);
-  $('btnRetry').textContent = 'TRY LEVEL ' + lv + ' AGAIN';
+  $('btnRetry').textContent = wasDaily ? 'TRY THE DAILY AGAIN' : 'TRY LEVEL ' + lv + ' AGAIN';
   setState('over');
+  sfx('lose');
 }
 
 const CLEAR_LINES = [
@@ -1186,23 +1461,102 @@ const CLEAR_LINES = [
   'Slot #% is yours. Five minutes, light at four.',
   'Signed up at #%. Your mum is in the front row.',
 ];
-function levelClear() {
-  const bonus = 300 * level + N * 5;
+// ENCORE STAIRS: after the boss the crowd climbs steps; each step costs comedians and the top step reached multiplies the pay
+const MULTS = [1.2, 1.5, 2, 2.5, 3, 4, 5];
+function startStairs() {
+  const base = 5 + 3 * level;
+  stairs = { i: 0, n: N, t: 0.8, done: false, mult: 1, steps: MULTS.map((m, i) => ({ m, cost: base * (i + 1) })) };
+  mobs = []; tomatoes = []; bullets = []; things = []; gates = [];
+  banner('ENCORE STAIRS!');
+}
+function updateStairs(dt) {
+  const st = stairs;
+  shake = Math.max(0, shake - dt * 20);
+  for (const p of pops) { p.y -= 22 * dt; p.life -= dt; }
+  pops = pops.filter(p => p.life > 0);
+  for (const p of parts) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 120 * dt; p.life -= dt; }
+  parts = parts.filter(p => p.life > 0);
+  pulse = Math.max(0, pulse - dt);
+  st.t -= dt;
+  if (st.t > 0) return;
+  const next = st.steps[st.i];
+  if (!st.done && next && st.n >= next.cost) {
+    st.n -= next.cost; st.mult = next.m; st.i++; st.t = 0.3; pulse = 0.2;
+    const y = stairY(st.i - 1);
+    burst(MID, y, theme().glow, 10); kick(1, 20); sfx('coin');
+  } else if (!st.done) {
+    st.done = true; st.t = 1.1;
+    banner(st.i ? 'ENCORE x' + st.mult + '!' : 'ENCORE: NOT ENOUGH CREW');
+    if (st.i) sfx('win');
+  } else {
+    const m = st.mult; stairs = null; levelClear(m);
+  }
+}
+const stairY = i => squadY() - 18 - i * 24;
+
+function levelClear(mult) {
+  mult = mult || 1;
+  const bonus = Math.round((300 * level + N * 5) * mult);
   score += bonus;
-  unlocked = Math.max(unlocked, level + 1); save('omssr.unlocked', unlocked);
-  $('clearTitle').textContent = 'LEVEL ' + level + ' CLEARED';
-  $('clearMsg').textContent = (bossLine ? bossLine + ' ' : '') + pick(CLEAR_LINES).replace('%', ri(3, 17));
-  $('clearScore').textContent = 'BONUS +' + bonus + ' - SCORE ' + score;
+  const got = Math.round((20 + 10 * level + Math.min(bossN, 3000) / 10) * mult);
+  coins += got; saveUps();
+  const st = 1 + (bossN >= 20 * level + 10 ? 1 : 0) + (bossN >= 50 * level + 20 ? 1 : 0);   // stars: the crowd you brought to the boss
+  if (!dailyRun) {
+    stars[level] = Math.max(stars[level] || 0, st); save('omssr.stars', stars);
+    unlocked = Math.max(unlocked, level + 1); save('omssr.unlocked', unlocked);
+  }
+  $('clearTitle').textContent = dailyRun ? 'DAILY LEVEL CLEARED' : 'LEVEL ' + level + ' CLEARED';
+  $('clearStars').innerHTML = dailyRun ? '' : '★'.repeat(st) + '<s>' + '★'.repeat(3 - st) + '</s>';
+  $('clearMsg').textContent = (bossLine ? bossLine + ' ' : '') + pick(CLEAR_LINES).replace('%', ri(3, 17)) +
+    (dailyRun ? '' : st < 3 ? ' Bring ' + (st < 2 ? 20 * level + 10 : 50 * level + 20) + ' to the boss for the next star.' : '');
+  $('clearScore').textContent = (mult > 1 ? 'ENCORE x' + mult + ' - ' : '') + 'BONUS +' + bonus + ' - SCORE ' + score;
+  $('clearCoins').textContent = '+' + got + ' COINS (' + coins + ')';
+  $('btnNext').style.display = dailyRun ? 'none' : '';
+  if (dailyRun) { saveDaily(score); $('clearMsg').textContent += ' Best today: ' + daily.best + '.'; }
   setState('clear');
 }
 
 function pauseGame() { if (state === 'play') setState('pause'); }
+// the II button ignores taps in the first second of a level and right after a burst of taps on the road
+function pauseTap() {
+  const now = performance.now();
+  if (now - levelStartAt < 1000 || now - lastTapAt < 300) return;
+  pauseGame();
+}
+
+// ---------- shop: upgrades and looks ----------
+function renderShop() {
+  $('shopCoins').textContent = coins + ' COINS';
+  const L = $('shopList'); L.innerHTML = '';
+  const add = (html, label, can, fn, on) => {
+    const d = document.createElement('div'); d.className = 'item' + (on ? ' on' : '');
+    d.innerHTML = html;
+    const b = document.createElement('button'); b.textContent = label; b.disabled = !can;
+    b.onclick = () => { fn(); saveUps(); renderShop(); sfx('coin'); };
+    d.appendChild(b); L.appendChild(d);
+  };
+  for (const u of UPS) {
+    const lv = ups[u.k], max = lv >= u.max, c = upCost(u);
+    add(`<div><div class="nm">${u.name}</div><div class="lv">${u.what} - ${lv}/${u.max}</div></div>`,
+      max ? 'MAX' : c + ' C', !max && coins >= c, () => { coins -= c; ups[u.k]++; });
+  }
+  SHIRTS.forEach(([nm, col, c], i) => {
+    const own = ups.own.includes('s' + i), on = ups.shirt === i;
+    add(`<div class="nm"><span class="sw" style="background:${col}"></span>${nm} SHIRT</div>`, on ? 'ON' : own ? 'WEAR' : c + ' C',
+      !on && (own || coins >= c), () => { if (!own) { coins -= c; ups.own.push('s' + i); } ups.shirt = i; buildCrew(ups.shirt, ups.hat); }, on);
+  });
+  HATS.forEach(([nm, , c], i) => {
+    const own = ups.own.includes('h' + i), on = ups.hat === i;
+    add(`<div class="nm">${nm}</div>`, on ? 'ON' : own ? 'WEAR' : c + ' C',
+      !on && (own || coins >= c), () => { if (!own) { coins -= c; ups.own.push('h' + i); } ups.hat = i; buildCrew(ups.shirt, ups.hat); }, on);
+  });
+}
 
 // ---------- input ----------
 function toCanvasX(e) { const r = cv.getBoundingClientRect(); return (e.clientX - r.left) / r.width * W; }
 window.addEventListener('pointerdown', e => {
   if (state !== 'play' || (e.target.closest && e.target.closest('button'))) return;
-  pointerDown = true; tx = toCanvasX(e);
+  pointerDown = true; tx = toCanvasX(e); lastTapAt = performance.now();
 });
 window.addEventListener('pointermove', e => { if (pointerDown && state === 'play') tx = toCanvasX(e); });
 window.addEventListener('pointerup', () => { pointerDown = false; });
@@ -1221,18 +1575,22 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) pause
 window.addEventListener('blur', pauseGame);
 window.addEventListener('resize', fit);
 
-$('pauseBtn').onclick = pauseGame;
+$('pauseBtn').onclick = pauseTap;
 $('btnResume').onclick = () => setState('play');
-$('btnRestart').onclick = () => startLevel(level, false);
-$('btnQuit').onclick = () => { recordScore(); showMenu(); };
+$('btnRestart').onclick = () => { keepN = 0; startLevel(level, false); };
+$('btnQuit').onclick = endRun;
 $('btnLostRetry').onclick = () => startLevel(level, false);
-$('btnLostMenu').onclick = () => { recordScore(); showMenu(); };
+$('btnLostMenu').onclick = endRun;
 $('btnNext').onclick = () => startLevel(level + 1, false);
-$('btnClearMenu').onclick = () => { recordScore(); showMenu(); };
-$('btnRetry').onclick = () => startLevel(level, true);
+$('btnClearMenu').onclick = endRun;
+$('btnRetry').onclick = () => { if (dailyRun) startDaily(); else startLevel(level, true); };
 $('btnOverMenu').onclick = showMenu;
 $('btnCont').onclick = () => startLevel(unlocked, true);
 $('btnNew').onclick = () => startLevel(1, true);
+$('btnDaily').onclick = startDaily;
+$('btnShop').onclick = () => { renderShop(); setState('shop'); };
+$('btnShopBack').onclick = showMenu;
+$('snd').onclick = () => { soundOn = !soundOn; save('omssr.sound', soundOn); $('snd').textContent = soundOn ? 'SOUND ON' : 'SOUND OFF'; sfx('coin'); };
 
 fit();
 showMenu();

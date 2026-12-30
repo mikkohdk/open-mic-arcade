@@ -9,6 +9,12 @@
 <link rel="icon" href="../../icon-180.png">
 <title>Heckler Hold-Out</title>
 <link rel="stylesheet" href="../../shared/arcade.css">
+<style>
+  /* thinner than usual, so the column that let them in still shows behind the scores */
+  #over{background:rgba(0,0,0,.7)}
+  @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
+  .pulse{animation:pulse 1s ease-in-out infinite}
+</style>
 </head>
 <body>
 <div id="wrap"><canvas id="c" width="180" height="320"></canvas></div>
@@ -37,7 +43,7 @@
   <p>The hecklers are getting another round.</p>
   <button class="b" id="btnResume">RESUME</button>
   <button class="b alt" id="btnRestart">RESTART LEVEL</button>
-  <button class="b alt" id="btnQuit">QUIT TO MENU</button>
+  <button class="b alt" id="btnQuit" data-hold="1" style="margin-top:44px">HOLD TO QUIT</button>
 </div>
 
 <div class="ov" id="clear">
@@ -54,7 +60,7 @@
   <div class="big" id="overScore"></div>
   <div class="hst">HIGH SCORES</div>
   <table class="hs" id="hsOver"></table>
-  <button class="b" id="btnRetry">TRY AGAIN</button>
+  <button class="b pulse" id="btnRetry">TRY AGAIN</button>
   <a class="b alt" href="../../index.html">ARCADE</a>
 </div>
 
@@ -132,12 +138,15 @@ const NEWS = { drunk: 2, big: 3, jumper: 4, phone: 6 };        // the level each
 const NEW_SAY = { drunk: 'NEW: THE DRUNK. FAST AND WOBBLY', big: 'NEW: THE BIG GUY. TOUGH', jumper: 'NEW: THE JUMPER. HOPS OVER ONE COMEDIAN',
                   phone: 'NEW: PHONE GUY. ROASTS GET THROUGH, PUNS BARELY' };
 let unlocked = PX.load(UNLOCK, 1);
+let breachCol = -1;                    // the column of the last breakthrough, named on the game-over screen
+let startedAt = 0, boardTapAt = 0;     // for ignoring stray taps on the pause button
 
 function startLevel(lv, newRun) {
   level = lv;
   if (newRun) score = 0;
   hearts = T.hearts; laughs = T.startLaughs + 10 * (lv - 1); t = 0;   // more setup money on later levels: their waves are much bigger
-  units = []; hecks = []; bullets = []; colFlash = [0, 0, 0, 0, 0];
+  units = []; hecks = []; bullets = []; colFlash = [0, 0, 0, 0, 0]; breachCol = -1;
+  startedAt = performance.now();
   belt = lv % 5 === 0; cards = belt ? ['door', 'pun', 'pun'] : []; cardT = T.beltEvery; bossOut = false;
   if (belt) { laughs = 0; sel = null; } else if (typeof sel !== 'string') sel = 'pun';
   buildPlan(lv);
@@ -257,6 +266,7 @@ function tick(dt) {
       hearts--; kick(5, 150);
       pop('HECKLED!', h.x, stageY() - 8, '#ff4d4d');
       colFlash[h.col] = 1.2;                               // show WHERE they got through
+      breachCol = h.col;
       if (h.kind === 'boss') hearts = 0;
       if (hearts <= 0) return gameOver();
     }
@@ -295,6 +305,12 @@ function draw() {
   for (let c = 0; c < COLS; c++) if (colFlash[c] > 0) {
     colFlash[c] -= 1 / 60;
     if (((colFlash[c] * 6) | 0) % 2 === 0) { ctx.fillStyle = 'rgba(255,60,60,0.28)'; ctx.fillRect(GX + c * CW, GY, CW, stageY() - GY); }
+  }
+  // on game over the column that let them in stays lit: strong, because it sits behind the dark overlay
+  if (state === 'over' && breachCol >= 0) {
+    const x = GX + breachCol * CW, h = stageY() - GY;
+    ctx.fillStyle = 'rgba(255,60,60,0.6)'; ctx.fillRect(x, GY, CW, h);
+    ctx.fillStyle = '#ff4d4d'; ctx.fillRect(x, GY, 2, h); ctx.fillRect(x + CW - 2, GY, 2, h);
   }
   // stage
   const sy = stageY();
@@ -370,7 +386,8 @@ function showMenu() {
 function gameOver() {
   const lv = level, sc = score;
   const rank = PX.hs.record(HS, score, level); score = 0;
-  $('overMsg').textContent = pick(['The hecklers took the mic.', 'Someone started a slow clap. Not the good kind.', 'Security has left the building.']);
+  $('overMsg').textContent = pick(['The hecklers took the mic.', 'Someone started a slow clap. Not the good kind.', 'Security has left the building.']) +
+    (breachCol >= 0 ? ' They got in through column ' + (breachCol + 1) + '.' : '');
   $('overScore').textContent = 'SCORE ' + sc + ' - LEVEL ' + lv + (rank === 0 ? ' - NEW BEST!' : '');
   PX.hs.render($('hsOver'), HS, rank, 'LV');
   $('btnRetry').textContent = 'TRY LEVEL ' + lv + ' AGAIN';
@@ -402,6 +419,7 @@ PX.setup({
 // ---------- input: pick a comedian in the bar, tap a square to place ----------
 window.addEventListener('pointerdown', e => {
   if (state !== 'play' || (e.target.closest && e.target.closest('button'))) return;
+  boardTapAt = performance.now();
   const p = PX.toCanvas(e);
   const slot = clamp(Math.floor(p.x / (W / 4)), 0, 3);
   if (p.y >= barY()) { sel = belt ? (cards[slot] ? slot : null) : SLOTS[slot]; return; }
@@ -426,7 +444,11 @@ window.addEventListener('keydown', e => {
 });
 PX.onHidden(() => { if (state === 'play') setState('pause'); });
 
-$('pauseBtn').onclick = () => { if (state === 'play') setState('pause'); };
+$('pauseBtn').onclick = () => {
+  const now = performance.now();
+  if (now - startedAt < 1000 || now - boardTapAt < 300) return;   // a stray tap while placing comedians
+  if (state === 'play') setState('pause');
+};
 $('btnResume').onclick = () => setState('play');
 $('btnRestart').onclick = () => startLevel(level, false);
 $('btnQuit').onclick = () => { PX.hs.record(HS, score, level); score = 0; showMenu(); };

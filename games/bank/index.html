@@ -28,7 +28,10 @@ button.ok{background:#1fbf5f;color:#000;border-color:#1fbf5f}
 button.no{background:#3a1414;color:#ff8080;border-color:#5a2020}
 button:disabled{opacity:.35}
 .row{display:flex;gap:10px}.row>*{flex:1}
-.or{color:#555;text-align:center;font-size:14px}
+/* the two ways in, side by side and equally big, so a first-time user sees where to go */
+.choice{flex-direction:column;gap:4px;min-height:128px;padding:10px 6px;font-size:18px;line-height:1.2;border-width:3px}
+.choice i{font-style:normal;font-size:34px}.choice span{font-size:14px;font-weight:600}
+#joinBox{display:flex;flex-direction:column;gap:10px}
 .err{color:#ff6b6b;text-align:center;min-height:1.4em;margin:0}
 .card{background:#0d0d0d;border:2px solid #222;border-radius:16px;padding:14px}
 .code{font-size:46px;font-weight:900;letter-spacing:10px;text-align:center;color:#fff}
@@ -75,10 +78,14 @@ button:disabled{opacity:.35}
   <h1>BOARD GAME<br>BANK</h1>
   <p class="sub">Paper money for your board game, on everyone's phone.</p>
   <input id="nameIn" maxlength="12" placeholder="Your name" autocomplete="off" autocapitalize="characters">
-  <button class="go" id="newBtn">🏦 NEW GAME (I'M THE BANKER)</button>
-  <div class="or">or join a game</div>
-  <input id="codeIn" maxlength="5" placeholder="CODE" autocomplete="off" autocapitalize="characters">
-  <button id="joinBtn">JOIN</button>
+  <div class="row">
+    <button class="go choice" id="newBtn"><i>🏦</i>I'M THE BANKER<span>Make a new game</span></button>
+    <button class="ok choice" id="playerBtn"><i>🙋</i>I'M A PLAYER<span>Join with a code</span></button>
+  </div>
+  <div id="joinBox" hidden>
+    <input id="codeIn" maxlength="5" placeholder="CODE" autocomplete="off" autocapitalize="characters">
+    <button class="ok" id="joinBtn">JOIN</button>
+  </div>
   <p class="err" id="homeErr"></p>
   <a class="btn small" href="../../index.html">ARCADE</a>
   <p class="sub">Needs internet. Phones talk through a free public relay, so keep the code among friends.</p>
@@ -152,6 +159,8 @@ const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'
 let G = null;            // { code, pid, name, host, ledger (banker only), pending: [requests] }
 let L = null;            // the latest ledger we know
 let net = null, lastState = 0, shownBal = null, lastBeat = 0;
+const HINT_MS = 8000;    // a joiner who hears nothing for this long probably mistyped the code
+let joinAt = 0, hintT = 0;
 try { G = JSON.parse(localStorage.getItem(SAVE)); } catch (e) {}
 const persist = () => { try { G ? localStorage.setItem(SAVE, JSON.stringify(G)) : localStorage.removeItem(SAVE); } catch (e) {} };
 const topic = k => BANK.PREFIX + G.code + '/' + k;
@@ -160,7 +169,8 @@ const link = () => location.origin + location.pathname + '?join=' + G.code;
 // ---------- network ----------
 function connect() {
   if (net) net.stop();
-  net = BANK.Net(onMsg, n => { showNet(); if (n && G && G.host) publish(); if (n) resend(); });
+  net = BANK.Net(onMsg, n => { showNet(); if (n && G && G.host) publish(); if (n) resend(); if (G && !G.host && !L) render(); });
+  joinAt = Date.now(); clearTimeout(hintT); if (!G.host) hintT = setTimeout(render, HINT_MS);
   if (G.host) net.sub(topic('req')); else net.sub(topic('state'));
   showNet();
 }
@@ -227,9 +237,15 @@ function render() {
   if (!L || !me()) {                                                // still joining
     show('lobby'); $('lobbyTitle').textContent = 'Joining ' + G.code + '…';
     $('inviteBox').innerHTML = ''; $('lobbyPlayers').innerHTML = '<div>…</div>'; $('hostStart').hidden = true;
-    $('lobbyWait').textContent = net && net.up ? 'Looking for the banker. Is the code right?' : 'Connecting…';
+    // nothing at all back after a while: say what to check (the request keeps going out)
+    const late = !L && Date.now() - joinAt >= HINT_MS, up = net && net.up;
+    $('lobbyWait').textContent = late ? (up ? 'No game found yet. Check the code.' : 'No connection yet. Check your internet.')
+                                      : (up ? 'Looking for the banker…' : 'Connecting…');
+    $('lobbyWait').hidden = false; $('lobbyWait').style.color = late ? '#ffb020' : '';
+    $('lobbyLeave').textContent = 'BACK';
     $('ticker').hidden = true; return;
   }
+  $('lobbyLeave').textContent = 'LEAVE'; $('lobbyWait').style.color = '';
   if (L.ended) { showOver(); return; }
   if (!L.started) {
     show('lobby'); $('lobbyTitle').textContent = G.host ? 'Invite the players' : 'You are in!';
@@ -314,11 +330,13 @@ function join(code) {
   G = { code, pid: BANK.newId(), name, host: false, pending: [] }; L = null; shownBal = null;
   persist(); connect(); request({ type: 'join', name });
 }
+$('playerBtn').onclick = () => { $('joinBox').hidden = false; $('homeErr').textContent = ''; $($('nameIn').value.trim() ? 'codeIn' : 'nameIn').focus(); };
 $('joinBtn').onclick = () => join($('codeIn').value);
 $('codeIn').addEventListener('keydown', e => { if (e.key === 'Enter') join($('codeIn').value); });
 function leave() { if (net) net.stop(); net = null; G = null; L = null; shownBal = null; persist(); render(); }
 $('lobbyLeave').onclick = () => {
   if (G && G.host) { if (!confirm('Close this game?')) return; G.ledger.ended = true; changed(); }
+  if (G && !G.host && (!L || !me())) { $('codeIn').value = G.code; $('joinBox').hidden = false; }   // back to fix the code
   leave();
 };
 $('overBtn').onclick = leave;
@@ -386,7 +404,7 @@ if (joinCode) history.replaceState(null, '', location.pathname);
 if (G && joinCode && G.code !== joinCode.toUpperCase()) G = null;   // a new invite wins over an old game
 if (G) { if (G.host) L = G.ledger; connect(); if (!G.host && !G.pending.some(q => q.type === 'join')) request({ type: 'join', name: G.name }); }
 else if (joinCode) {
-  $('codeIn').value = joinCode.toUpperCase();
+  $('codeIn').value = joinCode.toUpperCase(); $('joinBox').hidden = false;
   if ($('nameIn').value) join(joinCode); else $('nameIn').focus();
 }
 render();

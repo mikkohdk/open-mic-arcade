@@ -115,6 +115,10 @@ button.go:active{transform:translateY(3px);box-shadow:0 1px 0 #1d1d1b}
 .fold .b{top:46px;background:#f2eee2}
 .fold .c{top:92px}
 @keyframes fl{to{transform:rotateX(-170deg)}}
+/* the next player has just been handed the phone: the pulse shows where to tap; off while pressed so the push-down still shows */
+#readyBtn{animation:pulse 1s ease-in-out infinite}
+#readyBtn:active{animation:none}
+@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
 </style>
 <section class="screen" id="pass">
   <div class="fold" aria-hidden="true"><div class="a"></div><div class="b"></div><div class="c"></div></div>

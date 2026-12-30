@@ -9,6 +9,11 @@
 <link rel="icon" href="../../icon-180.png">
 <title>Flyer Wars</title>
 <link rel="stylesheet" href="../../shared/arcade.css">
+<style>
+/* the retry button breathes so "one more go" is the obvious thing to do */
+@keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
+.pulse{animation:pulse 1s ease-in-out infinite}
+</style>
 </head>
 <body>
 <div id="wrap"><canvas id="c" width="300" height="520"></canvas></div>
@@ -35,7 +40,7 @@
   <h2>PAUSED</h2>
   <p>The glue is drying.</p>
   <button class="b" id="btnResume">RESUME</button>
-  <button class="b alt" id="btnQuit">QUIT TO MENU</button>
+  <button class="b alt" id="btnQuit" data-hold="1" style="margin-top:44px">HOLD TO QUIT</button>
 </div>
 
 <div class="ov" id="clear">
@@ -51,7 +56,7 @@
   <div class="big" id="overScore"></div>
   <div class="hst">HIGH SCORES</div>
   <table class="hs" id="hsOver"></table>
-  <button class="b" id="btnRetry">TRY AGAIN</button>
+  <button class="b pulse" id="btnRetry">TRY AGAIN</button>
   <a class="b alt" href="../../index.html">ARCADE</a>
 </div>
 
@@ -106,7 +111,7 @@ const LOSE = ['The booker went with the louder flyers.', 'Your flyers were under
 
 // U scales distances: the game was tuned at 180 units wide, this canvas is 300
 const U = W / 180, CELL = 5, TP = 10, COLS = W / CELL, SLOT = W / 5;
-const TOP = Math.round(34 * U), BAR = Math.round(36 * U), WALL = Math.round(14 * U);
+const TOP = Math.round(37 * U), BAR = Math.round(36 * U), WALL = Math.round(14 * U);
 // flat-shaded low-poly palette: hi = lit face, mid = top, lo = shadow face; floor tiles get a bevel
 const SIDE = [
   { hi: '#a6ecff', mid: '#3fb6e8', lo: '#1d6d94', dir: -1, tile: ['#3d9cc4', '#24719a', '#174f6d'] },  // you, bottom half
@@ -120,6 +125,7 @@ let ROWS = 60, grid, counts = [0, 0], floorCv, floorCtx;
 let gadgets = [], shots = [], beams = [];
 let clock = 0, aiClock = 0, selected = 0, unlocked = 1, leader = -1, saidTen = false;
 let hand = [], frozen = 0, rings = [], leadFlash = 0, finT = -1, lastBeat = 99;
+let startedAt = 0, lastDown = -1e9;   // to ignore stray taps on the II button
 
 const fTop = () => TOP, fBot = () => TOP + ROWS * CELL, mid = () => TOP + ROWS * CELL / 2;
 const barY = () => fBot() + 3;
@@ -176,6 +182,7 @@ function startRound() {
   timeLeft = T.roundTime; t = 0; leader = -1; saidTen = false;
   hand = [CARDS[0], drawCard('cannon'), drawCard()]; frozen = 0; rings = []; leadFlash = 0; finT = -1; lastBeat = 99;
   PX.clearFx();
+  startedAt = performance.now();
   setState('play');
   PX.banner('CLUB ' + level + ' VS ' + rivalName() + '!');
 }
@@ -479,7 +486,7 @@ function drawFlake(x, y, u) {
 }
 // the score bar: thick, at the top, a mark at 50 %, flashes when the lead changes
 function drawScoreBar(fy) {
-  const total = COLS * ROWS, h = 9, y = fy - h - 2, w = W - 4;
+  const total = COLS * ROWS, h = 14, y = fy - h - 2, w = W - 4;
   const wb = w * counts[0] / total, wr = w * counts[1] / total;
   rrect('#1a1a1f', 2, y, w, h, 3);
   if (wb > 1) rrect(SIDE[0].mid, 2, y, wb, h, 3);
@@ -544,7 +551,10 @@ PX.setup({
     PX.hud('hLv', level);
     PX.hud('hTime', Math.max(0, Math.ceil(timeLeft)));
     PX.hud('hScore', score + counts[0]);
-    PX.hud('hSub', 'VS ' + rivalName() + (clock > 0 ? '' : ' - READY!'));
+    // live score; during SHOWTIME the canvas counts it up, so do not give it away here
+    const sc = 'YOU ' + pct(0) + '% - ' + rivalName() + ' ' + pct(1) + '%';
+    const ready = clock > 0 ? '' : sc.length > 24 ? ' READY' : ' - READY!';   // long rival names: keep one line
+    PX.hud('hSub', finT >= 0 ? 'SHOWTIME!' : sc + ready);
   },
   draw,
   substeps: 2,
@@ -576,6 +586,7 @@ function tryPlace(x, y) {
 }
 window.addEventListener('pointerdown', e => {
   if (state !== 'play' || (e.target.closest && e.target.closest('button'))) return;
+  lastDown = performance.now();
   const p = PX.toCanvas(e);
   if (p.y >= barY()) selectSlot(Math.floor(p.x / (W / 3)));
   else tryPlace(p.x, p.y);
@@ -586,7 +597,11 @@ window.addEventListener('keydown', e => {
 });
 PX.onHidden(() => { if (state === 'play') setState('pause'); });
 
-$('pauseBtn').onclick = () => { if (state === 'play') setState('pause'); };
+$('pauseBtn').onclick = () => {
+  // a thumb that is busy placing (or still tapping from the last screen) must not pause the war
+  const now = performance.now();
+  if (state === 'play' && now - startedAt > 1000 && now - lastDown > 300) setState('pause');
+};
 $('btnPlay').onclick = start;
 $('btnRetry').onclick = start;
 $('btnNext').onclick = startRound;

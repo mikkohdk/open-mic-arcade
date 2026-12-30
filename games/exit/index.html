@@ -34,6 +34,8 @@
   .bt.alt{background:#eee;color:#333}
   .bt:active{transform:translateY(2px)}
   .small{color:#999;font-size:13px}
+  @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.07)}}
+  .pulse{animation:pulse 1s ease-in-out infinite}
   svg.logo{width:120px;height:120px}
 </style>
 <div id="top">
@@ -67,7 +69,7 @@
 <div class="ov" id="lose">
   <h2 style="color:#e0464b">BOOED OFF</h2>
   <p id="loseMsg"></p>
-  <button class="bt" id="btnRetry">TRY AGAIN</button>
+  <button class="bt pulse" id="btnRetry">TRY AGAIN</button>
   <button class="bt alt" id="btnLoseMenu">MENU</button>
 </div>
 
@@ -404,6 +406,7 @@ const best = () => ((load(HS_KEY, [])[0]) || {}).s || 0;
 
 let level = load(LEVEL_KEY, 1), board = null, lives = 3, done = false;
 let anims = [], flashUntil = new Map(), blockUntil = new Map(), hintId = -1, hintUntil = 0, raf = 0;
+let nudgeId = -1, nudgeAt = 0, nudgeTimer = 0;       // levels 1 and 2: the glowing "tap me" arrow
 const cv = $('cv'), ctx = cv.getContext('2d');
 let G = { cell: 20, ox: 0, oy: 0, w: 0, h: 0 };
 
@@ -457,8 +460,20 @@ function drawArrow(pts, dir, col, halo) {
 }
 function colourOf(a, now) {
   if ((flashUntil.get(a.id) || 0) > now && ((now / 90) | 0) % 2 === 0) return RED;
-  if ((blockUntil.get(a.id) || 0) > now && ((now / 140) | 0) % 2 === 0) return BLOCK;    // the arrow that was in the way
+  if ((blockUntil.get(a.id) || 0) > now) return BLOCK;                                   // the arrow that was in the way, held steady
   return a.key ? KEY : INK;
+}
+// an arrow that can move right now: the purple one if it is free, else the longest
+function freeArrow() {
+  const busy = new Set(anims.map(an => an.a.id));
+  const free = board.arrows.filter(a => E.isFree(board, a) && !busy.has(a.id));
+  return free.find(x => x.key) || free.sort((x, y) => y.cells.length - x.cells.length)[0];
+}
+const nudging = now => !!board && !done && level <= 2 && now >= nudgeAt;
+// hide the glow, and bring it back if nothing is tapped for 4 s
+function quietNudge() {
+  nudgeId = -1; nudgeAt = performance.now() + 4000;
+  clearTimeout(nudgeTimer); nudgeTimer = setTimeout(kick, 4020);
 }
 function draw() {
   const now = performance.now();
@@ -466,9 +481,14 @@ function draw() {
   if (!board) return;
   const moving = new Set(anims.map(an => an.a.id));
   const pulse = hintUntil > now ? 'rgba(176,74,224,' + (0.12 + 0.12 * Math.sin(now / 120)).toFixed(3) + ')' : null;
+  let glow = null;
+  if (nudging(now)) {
+    if (nudgeId < 0 || !E.isFree(board, board.arrows[nudgeId])) { const f = freeArrow(); nudgeId = f ? f.id : -1; }
+    glow = 'rgba(176,74,224,' + (0.3 + 0.16 * Math.sin(now / 180)).toFixed(3) + ')';
+  }
   for (const a of board.arrows) {
     if (a.gone || moving.has(a.id)) continue;
-    drawArrow(a.cells, a.dir, colourOf(a, now), a.id === hintId ? pulse : null);
+    drawArrow(a.cells, a.dir, colourOf(a, now), a.id === hintId ? pulse : glow && a.id === nudgeId ? glow : null);
   }
   for (const an of anims) {
     const { pts, dir } = slice(an.P, an.s, an.a.cells.length);
@@ -486,7 +506,7 @@ function loop() {
   }
   anims = anims.filter(an => !an.done);
   draw();
-  if (anims.length || hintUntil > now || [...flashUntil.values(), ...blockUntil.values()].some(v => v > now)) raf = requestAnimationFrame(loop);
+  if (anims.length || hintUntil > now || nudging(now) || [...flashUntil.values(), ...blockUntil.values()].some(v => v > now)) raf = requestAnimationFrame(loop);
 }
 const kick = () => { if (!raf) raf = requestAnimationFrame(loop); };
 
@@ -507,7 +527,8 @@ function startLevel(n) {
   level = n; save(LEVEL_KEY, level);
   board = E.buildLevel(n); lives = 3; done = false;
   anims = []; flashUntil.clear(); blockUntil.clear(); hintId = -1; hintUntil = 0;
-  show(null); updateTop(); fit();
+  nudgeId = -1; nudgeAt = 0; clearTimeout(nudgeTimer);
+  show(null); updateTop(); fit(); kick();
   if (E.showOf(n)) toast(E.showOf(n).tip);
   else if (n === 1) toast('TAP AN ARROW WITH A CLEAR WAY OUT');
 }
@@ -519,6 +540,7 @@ function travelPath(a, extra) {
   return P;
 }
 function tapArrow(a) {
+  quietNudge();
   const now = performance.now(), bl = E.blocker(board, a);
   hintId = -1; hintUntil = 0;
   if (!bl) {
@@ -559,6 +581,7 @@ function distToSeg(p, a, b) {
 }
 cv.addEventListener('pointerdown', e => {
   if (!board || done) return;
+  quietNudge();
   const r = cv.getBoundingClientRect();
   const p = [(e.clientX - r.left - G.ox) / G.cell - 0.5, (e.clientY - r.top - G.oy) / G.cell - 0.5];
   const busy = new Set(anims.map(an => an.a.id));
@@ -582,10 +605,9 @@ cv.addEventListener('pointerdown', e => {
 
 $('hintBtn').onclick = () => {
   if (!board || done) return;
-  const busy = new Set(anims.map(an => an.a.id));
-  const free = board.arrows.filter(a => E.isFree(board, a) && !busy.has(a.id));
-  if (!free.length) return;
-  const a = free.find(x => x.key) || free.sort((x, y) => y.cells.length - x.cells.length)[0];
+  const a = freeArrow();
+  if (!a) return;
+  quietNudge();
   hintId = a.id; hintUntil = performance.now() + 1800;
   kick();
 };
