@@ -202,7 +202,7 @@ function fit() {
   cv.style.width = Math.floor(W * s) + 'px';
   cv.style.height = Math.floor(H * s) + 'px';
   ctx.imageSmoothingEnabled = false;
-  if (state !== 'play') draw();
+  if (state !== 'play') { if (!boss) syv = H - 60; draw(); }
 }
 
 // ---------- pixel sprites (drawn once into tiny offscreen canvases) ----------
@@ -377,7 +377,9 @@ let events = [], evi = 0, gates = [], mobs = [], bullets = [], tomatoes = [], pa
 let things = [], cannons = [], helpers = [], boss = null, crossing = null;
 let keyDir = 0, pointerDown = false;
 let bossN = 0, peakN = 0, keepN = 0, propOff = 0, stairs = null, dailyRun = false, levelStartAt = 0, lastTapAt = 0;
-const squadY = () => H - 60;
+// the crowd's height on screen: home row normally; in the boss fight you can also drag it up and down (dodge, get closer)
+let syv = 260, ty = null, keyDirY = 0;
+const squadY = () => syv;
 const unit = () => Math.pow(T.hpGrowth, level - 1);
 const bossName = () => BOSS_NAMES[(level - 1) % BOSS_NAMES.length];
 
@@ -547,7 +549,7 @@ function spawn(ev) {
     boss = { x: MID, y: -BOSS_S, hp, max: hp, adv: l1 ? 3.2 : 4 + level * 0.3,
              rate: l1 ? 2.2 : Math.max(0.7, 1.7 - 0.08 * level), throwT: l1 ? 3 : 1.5, hit: 0, hitCD: 0,
              angry: false, summonT: l1 ? 12 : 8, tauntT: 4, dying: 0 };
-    bossN = N;
+    bossN = N; ty = null; boss.at = t;
     banner('BOSS: ' + bossName());
     sfx('boss');
   }
@@ -701,6 +703,19 @@ function update(dt) {
     tx = clamp(tx, ROAD_L + 4, ROAD_R - 4);
     const d = tx - sx, step = T.squadSpeed * dt;
     sx = Math.abs(d) <= step ? tx : sx + Math.sign(d) * step;
+  }
+  // up and down: only while a boss is on stage, between just below him and near the bottom; otherwise back home
+  {
+    const fight = boss && !boss.dying && boss.y >= 36;
+    let want = H - 60;
+    if (fight) {
+      const lo = Math.min(H - 34, boss.y + BOSS_S + rad(N) + 18), hi = H - 34;
+      if (keyDirY) ty = syv + keyDirY * 40;
+      want = ty === null ? clamp(syv, lo, hi) : clamp(ty, lo, hi);
+      if (syv < lo) syv = lo;                   // the boss walking down pushes the crowd back
+    }
+    const d = want - syv, step = T.squadSpeed * 0.7 * dt;
+    syv = Math.abs(d) <= step ? want : syv + Math.sign(d) * step;
   }
   // shoves (crates, dogs): slide the crowd sideways, the target slides with it so you must steer back
   if (Math.abs(pushV) > 1) {
@@ -1244,15 +1259,24 @@ function drawScene() {
     ctx.restore();
   }
   for (const h of helpers) ctx.drawImage(BIKER, Math.round(h.x - 4), sy - 6);
+  // jokes in flight: big enough to follow on a phone, each with a faint glow and a white-hot core
   for (const b of bullets) {
-    ctx.fillStyle = b.col;
     const x = Math.round(b.x), y = Math.round(b.y);
-    if (b.kind === 'blast') { ctx.fillRect(x - 1, y - 1, 4, 4); ctx.fillStyle = '#ff9f1c'; ctx.fillRect(x, y, 2, 2); }
-    else if (b.kind === 'knife') { ctx.fillRect(x, y, 1, 4); ctx.fillStyle = '#a0622d'; ctx.fillRect(x, y + 4, 1, 1); }
+    ctx.globalAlpha = 0.3; ctx.fillStyle = b.col;
+    if (b.kind === 'blast') ctx.fillRect(x - 3, y - 3, 8, 8);
+    else if (b.kind === 'cb') ctx.fillRect(x - 3, y - 2, 7, 6);
+    else ctx.fillRect(x - 1, y - 1, (b.big ? 4 : 3) + 1, (b.big ? 7 : 6) + 1);
+    ctx.globalAlpha = 1; ctx.fillStyle = b.col;
+    if (b.kind === 'blast') { ctx.fillRect(x - 2, y - 2, 6, 6); ctx.fillStyle = '#ffffff'; ctx.fillRect(x - 1, y - 1, 4, 4); }
+    else if (b.kind === 'knife') { ctx.fillRect(x, y, 2, 5); ctx.fillStyle = '#ffffff'; ctx.fillRect(x, y, 1, 3); ctx.fillStyle = '#a0622d'; ctx.fillRect(x, y + 5, 2, 2); }
     else if (b.kind === 'cb') {                   // spinning boomerang
-      if ((t * 12 | 0) & 1) { ctx.fillRect(x - 1, y, 3, 1); ctx.fillRect(x - 1, y, 1, 2); }
-      else { ctx.fillRect(x - 1, y + 1, 3, 1); ctx.fillRect(x + 1, y - 1, 1, 2); }
-    } else ctx.fillRect(x, y, b.big ? 2 : 1, b.big ? 3 : 2);
+      if ((t * 12 | 0) & 1) { ctx.fillRect(x - 2, y, 5, 2); ctx.fillRect(x - 2, y, 2, 4); }
+      else { ctx.fillRect(x - 2, y + 2, 5, 2); ctx.fillRect(x + 1, y - 1, 2, 4); }
+    } else {
+      const w = b.big ? 3 : 2, h = b.big ? 6 : 5;
+      ctx.fillRect(x, y, w, h);
+      ctx.fillStyle = '#ffffff'; ctx.fillRect(x, y, w - 1, 2);
+    }
   }
   for (const r of rings) {                        // explosion ring, 16 pixels around
     ctx.fillStyle = r.life > 0.2 ? '#ffffff' : '#ff9f1c';
@@ -1264,7 +1288,7 @@ function drawScene() {
       ctx.fillStyle = '#ff4d4d';
       for (let i = 0; i < 12; i++) { const a = i * Math.PI / 6; ctx.fillRect(Math.round(tm.tx + Math.cos(a) * rr), Math.round(tm.ty + Math.sin(a) * rr * 0.6), 1, 1); }
     }
-    ctx.drawImage(TOMATO, Math.round(tm.x - 1), Math.round(tm.y - 1));
+    ctx.drawImage(TOMATO, Math.round(tm.x - 3), Math.round(tm.y - 3), 6, 6);   // double size: you have to see it coming
   }
   for (const th of things) if (th.type === 'flyer') drawThing(th);   // flyers float above everything
   for (const p of parts) { ctx.fillStyle = p.col; ctx.fillRect(Math.round(p.x), Math.round(p.y), 1, 1); }
@@ -1274,6 +1298,8 @@ function drawScene() {
     ctx.globalAlpha = 1;
   }
   drawCount(N, sx, Math.round(sy - rad(N) - 12));   // last, on a dark plate, so pop text never covers it
+  if (boss && !boss.dying && t - boss.at > 2 && t - boss.at < 7 && (t * 3 | 0) & 1)   // the boss fight lets you move up and down: say so
+    drawTextS('DRAG UP OR DOWN TOO', MID, Math.min(H - 20, Math.round(sy + rad(N) + 6)), 1, '#ffd23f');
   if (bombT > 0) drawTextS(Math.ceil(bombT), MID, Math.round(H / 2 - 15), 6, '#ff4d4d');
   if (flash > 0) { ctx.globalAlpha = 0.5; ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, W, H); ctx.globalAlpha = 1; }
 }
@@ -1372,7 +1398,7 @@ function startLevel(lv, newRun) {
   if (newRun) { score = 0; hearts = dailyRun ? 1 : T.hearts + ups.heart; }
   // after a lost heart you keep half of the level's biggest crowd, not back to 5
   N = Math.max(startCrew(lv), keepN); keepN = 0; peakN = N; bossN = 0; stairs = null;
-  sx = tx = MID; dist = 0; t = 0; levelStartAt = performance.now();
+  sx = tx = MID; syv = H - 60; ty = null; keyDirY = 0; dist = 0; t = 0; levelStartAt = performance.now();
   pulse = 0; fireAcc = 0; flash = 0; bombT = 0; weapon = 'normal'; weaponT = 0; lastCause = CAUSE.mob;
   gates = []; mobs = []; bullets = []; tomatoes = []; parts = []; things = []; cannons = []; helpers = [];
   pops = []; fallers = []; shake = 0; lean = 0;
@@ -1465,6 +1491,7 @@ const CLEAR_LINES = [
 const MULTS = [1.2, 1.5, 2, 2.5, 3, 4, 5];
 function startStairs() {
   const base = 5 + 3 * level;
+  syv = H - 60; ty = null;
   stairs = { i: 0, n: N, t: 0.8, done: false, mult: 1, steps: MULTS.map((m, i) => ({ m, cost: base * (i + 1) })) };
   mobs = []; tomatoes = []; bullets = []; things = []; gates = [];
   banner('ENCORE STAIRS!');
@@ -1554,22 +1581,27 @@ function renderShop() {
 
 // ---------- input ----------
 function toCanvasX(e) { const r = cv.getBoundingClientRect(); return (e.clientX - r.left) / r.width * W; }
+function toCanvasY(e) { const r = cv.getBoundingClientRect(); return (e.clientY - r.top) / r.height * H; }
 window.addEventListener('pointerdown', e => {
   if (state !== 'play' || (e.target.closest && e.target.closest('button'))) return;
   pointerDown = true; tx = toCanvasX(e); lastTapAt = performance.now();
+  if (boss && !boss.dying) ty = toCanvasY(e);
 });
-window.addEventListener('pointermove', e => { if (pointerDown && state === 'play') tx = toCanvasX(e); });
+window.addEventListener('pointermove', e => { if (pointerDown && state === 'play') { tx = toCanvasX(e); if (boss && !boss.dying) ty = toCanvasY(e); } });
 window.addEventListener('pointerup', () => { pointerDown = false; });
 window.addEventListener('pointercancel', () => { pointerDown = false; });
 document.addEventListener('touchmove', e => e.preventDefault(), { passive: false });
 window.addEventListener('keydown', e => {
   if (e.key === 'ArrowLeft' || e.key === 'a') keyDir = -1;
   else if (e.key === 'ArrowRight' || e.key === 'd') keyDir = 1;
+  else if (e.key === 'ArrowUp' || e.key === 'w') keyDirY = -1;
+  else if (e.key === 'ArrowDown' || e.key === 's') keyDirY = 1;
   else if (e.key === 'p' || e.key === 'Escape') { if (state === 'play') pauseGame(); else if (state === 'pause') setState('play'); }
 });
 window.addEventListener('keyup', e => {
   if ((e.key === 'ArrowLeft' || e.key === 'a') && keyDir === -1) keyDir = 0;
   if ((e.key === 'ArrowRight' || e.key === 'd') && keyDir === 1) keyDir = 0;
+  if ((e.key === 'ArrowUp' || e.key === 'w' || e.key === 'ArrowDown' || e.key === 's') && keyDirY) { keyDirY = 0; ty = syv; }
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
 window.addEventListener('blur', pauseGame);
